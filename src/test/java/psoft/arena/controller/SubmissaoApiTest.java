@@ -291,4 +291,69 @@ class SubmissaoApiTest {
         mvc.perform(get("/estudantes/123/submissoes"))
                 .andExpect(status().isUnauthorized());
     }
+
+    // Histórico de submissões do estudante
+
+    @Test
+    void historicoApresentaAtividadeTurmaDataHoraVersaoStatusENota() throws Exception {
+        Integer id = submeter("123");
+
+        mvc.perform(get("/estudantes/123/submissoes").header("X-Matricula", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(id))
+                .andExpect(jsonPath("$[0].atividadeId").value(atividadeId))
+                .andExpect(jsonPath("$[0].atividadeTitulo").value("Lab 1"))
+                .andExpect(jsonPath("$[0].turmaId").value(turmaId))
+                .andExpect(jsonPath("$[0].turmaNome").value("POO"))
+                .andExpect(jsonPath("$[0].turmaCodigo").value("P1"))
+                .andExpect(jsonPath("$[0].periodoLetivo").value("2026.1"))
+                .andExpect(jsonPath("$[0].dataHora").value(notNullValue()))
+                .andExpect(jsonPath("$[0].versao").value(1))
+                .andExpect(jsonPath("$[0].status").value("SUBMETIDA"))
+                .andExpect(jsonPath("$[0].nota").doesNotExist());
+    }
+
+    @Test
+    void novaVersaoNaoApagaASubmissaoAnterior() throws Exception {
+        Integer primeira = submeter("123");
+        mvc.perform(json(post("/atividades/" + atividadeId + "/submissoes"),
+                corpo("123", "public class Biblioteca { int v2; }")).header("X-Matricula", "123"))
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/estudantes/123/submissoes").header("X-Matricula", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[*].versao", containsInAnyOrder(1, 2)));
+        mvc.perform(get("/estudantes/123/submissoes/" + primeira).header("X-Matricula", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.versao").value(1))
+                .andExpect(jsonPath("$.codigoFonte").value(CODIGO));
+    }
+
+    @Test
+    void detalheDaSubmissaoTrazTurmaCodigoFonteEAindaNaoTemAvaliacao() throws Exception {
+        Integer id = submeter("123");
+
+        mvc.perform(get("/estudantes/123/submissoes/" + id).header("X-Matricula", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.atividadeTitulo").value("Lab 1"))
+                .andExpect(jsonPath("$.turmaNome").value("POO"))
+                .andExpect(jsonPath("$.turmaCodigo").value("P1"))
+                .andExpect(jsonPath("$.periodoLetivo").value("2026.1"))
+                .andExpect(jsonPath("$.codigoFonte").value(CODIGO))
+                .andExpect(jsonPath("$.nota").doesNotExist())
+                .andExpect(jsonPath("$.avaliacao").doesNotExist());
+    }
+
+    @Test
+    void consultarDetalheDeSubmissaoDeOutroEstudanteRetorna403() throws Exception {
+        criarEstudante("456");
+        Integer id = submeter("123");
+
+        mvc.perform(get("/estudantes/123/submissoes/" + id).header("X-Matricula", "456"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/estudantes/123/submissoes/" + id))
+                .andExpect(status().isUnauthorized());
+    }
 }
