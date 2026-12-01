@@ -1,13 +1,24 @@
 package psoft.arena.service;
 
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import psoft.arena.model.Estudante;
 import psoft.arena.model.HistoricoSubmissao;
+import psoft.arena.model.StatusSubmissao;
 import psoft.arena.model.Submissao;
 
 @Component
 public class NotificadorSubmissao {
+
+    @EventListener
+    public void aoAlterarStatus(StatusSubmissaoAlteradoEvent evento) {
+        HistoricoSubmissao registro = evento.registro();
+        notificar(registro);
+        if (registro.getStatusNovo() == StatusSubmissao.CONCLUIDA) {
+            notificarResultadoDisponivel(registro.getSubmissao());
+        }
+    }
 
     public void notificar(HistoricoSubmissao registro) {
         Submissao submissao = registro.getSubmissao();

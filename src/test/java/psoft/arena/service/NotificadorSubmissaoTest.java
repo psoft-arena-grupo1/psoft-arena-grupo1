@@ -1,6 +1,7 @@
 package psoft.arena.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -16,8 +17,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.EstrategiaAvaliacao;
 import psoft.arena.model.Estudante;
+import psoft.arena.model.HistoricoSubmissao;
 import psoft.arena.model.ModeloLlm;
 import psoft.arena.model.Problema;
+import psoft.arena.model.StatusSubmissao;
 import psoft.arena.model.Submissao;
 import psoft.arena.model.TipoEstrategia;
 import psoft.arena.model.Turma;
@@ -77,5 +80,33 @@ class NotificadorSubmissaoTest {
         new NotificadorSubmissao().notificarResultadoDisponivel(submissao);
 
         assertEquals(1, texto().lines().count());
+    }
+
+    @Test
+    void mudancaParaConcluidaNotificaATransicaoEAvisaQueOResultadoEstaDisponivel() {
+        submissao.encaminhar();
+        submissao.iniciarProcessamento();
+        HistoricoSubmissao conclusao = submissao.concluir();
+
+        new NotificadorSubmissao().aoAlterarStatus(new StatusSubmissaoAlteradoEvent(conclusao));
+
+        String mensagem = texto();
+        assertTrue(mensagem.contains("para " + StatusSubmissao.CONCLUIDA.getDescricao()));
+        assertTrue(mensagem.contains("já está disponível"));
+        assertEquals(2, mensagem.lines().count());
+    }
+
+    @Test
+    void mudancaParaFalhaNotificaATransicaoSemAvisarResultado() {
+        submissao.encaminhar();
+        submissao.iniciarProcessamento();
+        HistoricoSubmissao falha = submissao.falhar();
+
+        new NotificadorSubmissao().aoAlterarStatus(new StatusSubmissaoAlteradoEvent(falha));
+
+        String mensagem = texto();
+        assertTrue(mensagem.contains("para " + StatusSubmissao.FALHA.getDescricao()));
+        assertFalse(mensagem.contains("já está disponível"));
+        assertEquals(1, mensagem.lines().count());
     }
 }

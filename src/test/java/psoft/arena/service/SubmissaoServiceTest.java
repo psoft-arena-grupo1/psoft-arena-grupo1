@@ -5,13 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -27,10 +29,14 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import psoft.arena.dto.AcompanhamentoSubmissaoResponse;
+import psoft.arena.dto.DetalheSubmissaoResponse;
+import psoft.arena.dto.ResumoSubmissaoResponse;
 import psoft.arena.dto.SubmissaoRequest;
 import psoft.arena.exception.AcessoNegadoException;
+import psoft.arena.exception.NaoAutenticadoException;
 import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
+import psoft.arena.model.Avaliacao;
 import psoft.arena.model.EstrategiaAvaliacao;
 import psoft.arena.model.Estudante;
 import psoft.arena.model.HistoricoSubmissao;
@@ -40,6 +46,7 @@ import psoft.arena.model.StatusSubmissao;
 import psoft.arena.model.Submissao;
 import psoft.arena.model.TipoEstrategia;
 import psoft.arena.model.Turma;
+import psoft.arena.repository.AvaliacaoRepository;
 import psoft.arena.repository.SubmissaoRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -56,7 +63,7 @@ class SubmissaoServiceTest {
     @Mock
     private ApplicationEventPublisher eventos;
     @Mock
-    private NotificadorSubmissao notificador;
+    private AvaliacaoRepository avaliacaoRepository;
     @InjectMocks
     private SubmissaoService submissaoService;
 
@@ -72,6 +79,21 @@ class SubmissaoServiceTest {
                 new EstrategiaAvaliacao("Smells", TipoEstrategia.CODE_SMELLS, "d", "p"),
                 new ModeloLlm("grok-3", "https://api.x.ai/v1", "chave"), "Lab 1", "Descrição",
                 LocalDateTime.now().plusDays(7));
+    }
+
+    private List<HistoricoSubmissao> mudancasPublicadas() {
+        ArgumentCaptor<Object> eventosPublicados = ArgumentCaptor.forClass(Object.class);
+        verify(eventos, atLeast(0)).publishEvent(eventosPublicados.capture());
+        return eventosPublicados.getAllValues().stream()
+                .filter(StatusSubmissaoAlteradoEvent.class::isInstance)
+                .map(evento -> ((StatusSubmissaoAlteradoEvent) evento).registro())
+                .toList();
+    }
+
+    private HistoricoSubmissao unicaMudancaPublicada() {
+        List<HistoricoSubmissao> mudancas = mudancasPublicadas();
+        assertEquals(1, mudancas.size());
+        return mudancas.get(0);
     }
 
     private void mockarBuscas() {
@@ -220,7 +242,7 @@ class SubmissaoServiceTest {
 
         assertEquals(StatusSubmissao.SUBMETIDA, submissao.getStatus());
         verify(eventos).publishEvent(new SubmissaoCriadaEvent(10L));
-        verifyNoInteractions(notificador);
+        assertTrue(mudancasPublicadas().isEmpty());
     }
 
     @Test
@@ -242,10 +264,9 @@ class SubmissaoServiceTest {
         submissaoService.encaminhar(1L);
 
         assertEquals(StatusSubmissao.EM_FILA, submissao.getStatus());
-        ArgumentCaptor<HistoricoSubmissao> registro = ArgumentCaptor.forClass(HistoricoSubmissao.class);
-        verify(notificador).notificar(registro.capture());
-        assertEquals(StatusSubmissao.SUBMETIDA, registro.getValue().getStatusAnterior());
-        assertEquals(StatusSubmissao.EM_FILA, registro.getValue().getStatusNovo());
+        HistoricoSubmissao registro = unicaMudancaPublicada();
+        assertEquals(StatusSubmissao.SUBMETIDA, registro.getStatusAnterior());
+        assertEquals(StatusSubmissao.EM_FILA, registro.getStatusNovo());
     }
 
     @Test
@@ -261,11 +282,12 @@ class SubmissaoServiceTest {
 
         assertEquals(StatusSubmissao.CONCLUIDA, submissao.getStatus());
         assertEquals(4, submissao.getHistorico().size());
-        verify(notificador, times(3)).notificar(any(HistoricoSubmissao.class));
+        assertEquals(List.of(StatusSubmissao.EM_FILA, StatusSubmissao.PROCESSANDO, StatusSubmissao.CONCLUIDA),
+                mudancasPublicadas().stream().map(HistoricoSubmissao::getStatusNovo).toList());
     }
 
     @Test
-    void concluirAvisaOEstudanteQueOResultadoEstaDisponivel() {
+    void concluirPublicaAMudancaParaConcluida() {
         Submissao submissao = novaSubmissao();
         submissao.encaminhar();
         submissao.iniciarProcessamento();
@@ -273,19 +295,7 @@ class SubmissaoServiceTest {
 
         submissaoService.concluir(1L);
 
-        verify(notificador).notificarResultadoDisponivel(submissao);
-    }
-
-    @Test
-    void falharNaoAvisaQueOResultadoEstaDisponivel() {
-        Submissao submissao = novaSubmissao();
-        submissao.encaminhar();
-        submissao.iniciarProcessamento();
-        when(submissaoRepository.findById(1L)).thenReturn(Optional.of(submissao));
-
-        submissaoService.falhar(1L);
-
-        verify(notificador, never()).notificarResultadoDisponivel(any());
+        assertEquals(StatusSubmissao.CONCLUIDA, unicaMudancaPublicada().getStatusNovo());
     }
 
     @Test
@@ -298,10 +308,9 @@ class SubmissaoServiceTest {
         submissaoService.falhar(1L);
 
         assertEquals(StatusSubmissao.FALHA, submissao.getStatus());
-        ArgumentCaptor<HistoricoSubmissao> registro = ArgumentCaptor.forClass(HistoricoSubmissao.class);
-        verify(notificador).notificar(registro.capture());
-        assertEquals(StatusSubmissao.PROCESSANDO, registro.getValue().getStatusAnterior());
-        assertEquals(StatusSubmissao.FALHA, registro.getValue().getStatusNovo());
+        HistoricoSubmissao registro = unicaMudancaPublicada();
+        assertEquals(StatusSubmissao.PROCESSANDO, registro.getStatusAnterior());
+        assertEquals(StatusSubmissao.FALHA, registro.getStatusNovo());
     }
 
     @Test
@@ -313,7 +322,7 @@ class SubmissaoServiceTest {
 
         assertEquals(StatusSubmissao.SUBMETIDA, submissao.getStatus());
         assertEquals(1, submissao.getHistorico().size());
-        verifyNoInteractions(notificador);
+        verifyNoInteractions(eventos);
     }
 
     @Test
@@ -326,11 +335,11 @@ class SubmissaoServiceTest {
         assertThrows(RecursoNaoEncontradoException.class, () -> submissaoService.iniciarProcessamento(99L));
         assertThrows(RecursoNaoEncontradoException.class, () -> submissaoService.concluir(99L));
         assertThrows(RecursoNaoEncontradoException.class, () -> submissaoService.falhar(99L));
-        verifyNoInteractions(notificador);
+        verifyNoInteractions(eventos);
     }
 
     @Test
-    void listarDoEstudanteRetornaEstadoEHistoricoDeCadaSubmissao() {
+    void listarDoEstudanteRetornaResumoDeCadaSubmissao() {
         Submissao primeira = new Submissao(estudante, atividade, CODIGO, 1);
         Submissao segunda = new Submissao(estudante, atividade, CODIGO, 2);
         segunda.encaminhar();
@@ -338,30 +347,99 @@ class SubmissaoServiceTest {
         when(submissaoRepository.findByEstudanteMatriculaOrderByDataHoraDesc("123"))
                 .thenReturn(List.of(segunda, primeira));
 
-        List<AcompanhamentoSubmissaoResponse> respostas = submissaoService.listarDoEstudante("123");
+        List<ResumoSubmissaoResponse> respostas = submissaoService.listarDoEstudante("123");
 
         assertEquals(2, respostas.size());
         assertEquals(2, respostas.get(0).versao());
         assertEquals(StatusSubmissao.EM_FILA, respostas.get(0).status());
-        assertEquals(2, respostas.get(0).historico().size());
+        assertEquals("Lab 1", respostas.get(0).atividadeTitulo());
+        assertEquals("POO", respostas.get(0).turmaNome());
+        assertNull(respostas.get(0).nota());
         assertEquals(1, respostas.get(1).versao());
         assertEquals(StatusSubmissao.SUBMETIDA, respostas.get(1).status());
         assertEquals("123", respostas.get(1).matricula());
     }
 
     @Test
-    void buscarDoEstudanteRetornaAndamentoDaSubmissao() {
+    void buscarDoEstudanteRetornaDetalheComHistoricoDaSubmissao() {
         Submissao submissao = novaSubmissao();
         when(estudanteService.buscar("123")).thenReturn(estudante);
         when(submissaoRepository.findByIdAndEstudanteMatricula(5L, "123")).thenReturn(Optional.of(submissao));
 
-        AcompanhamentoSubmissaoResponse resposta = submissaoService.buscarDoEstudante("123", 5L);
+        DetalheSubmissaoResponse resposta = submissaoService.buscarDoEstudante("123", 5L);
 
         assertEquals("123", resposta.matricula());
         assertEquals(StatusSubmissao.SUBMETIDA, resposta.status());
+        assertEquals(CODIGO, resposta.codigoFonte());
+        assertNull(resposta.nota());
+        assertNull(resposta.avaliacao());
         assertEquals(1, resposta.historico().size());
         assertNull(resposta.historico().get(0).statusAnterior());
         assertEquals(StatusSubmissao.SUBMETIDA, resposta.historico().get(0).statusNovo());
+    }
+
+    @Test
+    void historicoApresentaANotaQuandoAAvaliacaoFoiConcluida() {
+        Submissao submissao = novaSubmissao();
+        ReflectionTestUtils.setField(submissao, "id", 5L);
+        Avaliacao avaliacao = new Avaliacao(submissao);
+        avaliacao.concluir(new BigDecimal("7.5"), "Usa State", "Bom uso de padrões.");
+        when(estudanteService.buscar("123")).thenReturn(estudante);
+        when(submissaoRepository.findByEstudanteMatriculaOrderByDataHoraDesc("123")).thenReturn(List.of(submissao));
+        when(avaliacaoRepository.findBySubmissaoId(5L)).thenReturn(Optional.of(avaliacao));
+
+        List<ResumoSubmissaoResponse> respostas = submissaoService.listarDoEstudante("123");
+
+        assertEquals(new BigDecimal("7.5"), respostas.get(0).nota());
+    }
+
+    @Test
+    void historicoNaoApresentaNotaDeAvaliacaoQueFalhou() {
+        Submissao submissao = novaSubmissao();
+        ReflectionTestUtils.setField(submissao, "id", 5L);
+        Avaliacao avaliacao = new Avaliacao(submissao);
+        avaliacao.falhar("O modelo grok-3 respondeu com erro HTTP 500.");
+        when(estudanteService.buscar("123")).thenReturn(estudante);
+        when(submissaoRepository.findByEstudanteMatriculaOrderByDataHoraDesc("123")).thenReturn(List.of(submissao));
+        when(avaliacaoRepository.findBySubmissaoId(5L)).thenReturn(Optional.of(avaliacao));
+
+        List<ResumoSubmissaoResponse> respostas = submissaoService.listarDoEstudante("123");
+
+        assertNull(respostas.get(0).nota());
+    }
+
+    @Test
+    void detalheApresentaNotaEResultadoQuandoAAvaliacaoFoiConcluida() {
+        Submissao submissao = novaSubmissao();
+        ReflectionTestUtils.setField(submissao, "id", 5L);
+        Avaliacao avaliacao = new Avaliacao(submissao);
+        avaliacao.concluir(new BigDecimal("9"), "Usa State\nUsa Observer", "Excelente.");
+        when(estudanteService.buscar("123")).thenReturn(estudante);
+        when(submissaoRepository.findByIdAndEstudanteMatricula(5L, "123")).thenReturn(Optional.of(submissao));
+        when(avaliacaoRepository.findBySubmissaoId(5L)).thenReturn(Optional.of(avaliacao));
+
+        DetalheSubmissaoResponse resposta = submissaoService.buscarDoEstudante("123", 5L);
+
+        assertEquals(new BigDecimal("9"), resposta.nota());
+        assertEquals(new BigDecimal("9"), resposta.avaliacao().nota());
+        assertEquals("Excelente.", resposta.avaliacao().justificativa());
+        assertEquals(List.of("Usa State", "Usa Observer"), resposta.avaliacao().evidencias());
+    }
+
+    @Test
+    void detalheNaoApresentaResultadoDeAvaliacaoQueFalhou() {
+        Submissao submissao = novaSubmissao();
+        ReflectionTestUtils.setField(submissao, "id", 5L);
+        Avaliacao avaliacao = new Avaliacao(submissao);
+        avaliacao.falhar("Falha de comunicação.");
+        when(estudanteService.buscar("123")).thenReturn(estudante);
+        when(submissaoRepository.findByIdAndEstudanteMatricula(5L, "123")).thenReturn(Optional.of(submissao));
+        when(avaliacaoRepository.findBySubmissaoId(5L)).thenReturn(Optional.of(avaliacao));
+
+        DetalheSubmissaoResponse resposta = submissaoService.buscarDoEstudante("123", 5L);
+
+        assertNull(resposta.nota());
+        assertNull(resposta.avaliacao());
     }
 
     @Test
@@ -388,10 +466,9 @@ class SubmissaoServiceTest {
 
         assertEquals(StatusSubmissao.EM_FILA, resposta.status());
         assertEquals(5, resposta.historico().size());
-        ArgumentCaptor<HistoricoSubmissao> registro = ArgumentCaptor.forClass(HistoricoSubmissao.class);
-        verify(notificador).notificar(registro.capture());
-        assertEquals(StatusSubmissao.FALHA, registro.getValue().getStatusAnterior());
-        assertEquals(StatusSubmissao.EM_FILA, registro.getValue().getStatusNovo());
+        HistoricoSubmissao registro = unicaMudancaPublicada();
+        assertEquals(StatusSubmissao.FALHA, registro.getStatusAnterior());
+        assertEquals(StatusSubmissao.EM_FILA, registro.getStatusNovo());
         verify(eventos).publishEvent(any(SubmissaoReprocessadaEvent.class));
         verify(submissaoRepository, never()).save(any());
     }
@@ -404,7 +481,7 @@ class SubmissaoServiceTest {
         assertThrows(TransicaoInvalidaException.class, () -> submissaoService.reprocessar(1L));
 
         assertEquals(StatusSubmissao.SUBMETIDA, submissao.getStatus());
-        verifyNoInteractions(notificador, eventos);
+        verifyNoInteractions(eventos);
     }
 
     @Test
@@ -412,5 +489,85 @@ class SubmissaoServiceTest {
         when(submissaoRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(RecursoNaoEncontradoException.class, () -> submissaoService.reprocessar(99L));
+    }
+
+    // US14 - Consulta das submissões de uma atividade pelo professor
+
+    private static final String PROFESSOR = "Prof. Silva";
+
+    @Test
+    void listarDaAtividadeSemFiltroRetornaTodasAsSubmissoes() {
+        Submissao submissao = novaSubmissao();
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+        when(submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(1L)).thenReturn(List.of(submissao));
+
+        List<ResumoSubmissaoResponse> respostas = submissaoService.listarDaAtividade(1L, PROFESSOR, null);
+
+        assertEquals(1, respostas.size());
+        assertEquals("123", respostas.get(0).matricula());
+        assertEquals("Maria", respostas.get(0).estudanteNome());
+        verify(submissaoRepository, never()).findByAtividadeIdAndStatusOrderByDataHoraDesc(any(), any());
+    }
+
+    @Test
+    void listarDaAtividadeComFiltroConsultaPeloStatus() {
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+        when(submissaoRepository.findByAtividadeIdAndStatusOrderByDataHoraDesc(1L, StatusSubmissao.FALHA))
+                .thenReturn(List.of());
+
+        List<ResumoSubmissaoResponse> respostas =
+                submissaoService.listarDaAtividade(1L, PROFESSOR, StatusSubmissao.FALHA);
+
+        assertTrue(respostas.isEmpty());
+        verify(submissaoRepository, never()).findByAtividadeIdOrderByDataHoraDesc(any());
+    }
+
+    @Test
+    void listarDaAtividadeSemProfessorLancaNaoAutenticadoSemConsultar() {
+        assertThrows(NaoAutenticadoException.class, () -> submissaoService.listarDaAtividade(1L, " ", null));
+        assertThrows(NaoAutenticadoException.class, () -> submissaoService.listarDaAtividade(1L, null, null));
+
+        verifyNoInteractions(atividadeService, submissaoRepository);
+    }
+
+    @Test
+    void listarDaAtividadeDeOutroProfessorNegaAcesso() {
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+
+        assertThrows(AcessoNegadoException.class,
+                () -> submissaoService.listarDaAtividade(1L, "Prof. Souza", null));
+
+        verifyNoInteractions(submissaoRepository);
+    }
+
+    @Test
+    void buscarDaAtividadeRetornaDetalheDaSubmissao() {
+        Submissao submissao = novaSubmissao();
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+        when(submissaoRepository.findByIdAndAtividadeId(5L, 1L)).thenReturn(Optional.of(submissao));
+
+        DetalheSubmissaoResponse resposta = submissaoService.buscarDaAtividade(1L, 5L, PROFESSOR);
+
+        assertEquals("123", resposta.matricula());
+        assertEquals(CODIGO, resposta.codigoFonte());
+    }
+
+    @Test
+    void buscarDaAtividadeSubmissaoDeOutraAtividadeLancaNaoEncontrado() {
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+        when(submissaoRepository.findByIdAndAtividadeId(5L, 1L)).thenReturn(Optional.empty());
+
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> submissaoService.buscarDaAtividade(1L, 5L, PROFESSOR));
+    }
+
+    @Test
+    void buscarDaAtividadeDeOutroProfessorNegaAcesso() {
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+
+        assertThrows(AcessoNegadoException.class,
+                () -> submissaoService.buscarDaAtividade(1L, 5L, "Prof. Souza"));
+
+        verifyNoInteractions(submissaoRepository);
     }
 }

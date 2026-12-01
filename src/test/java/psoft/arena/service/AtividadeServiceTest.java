@@ -1,6 +1,7 @@
 package psoft.arena.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -256,5 +258,69 @@ class AtividadeServiceTest {
         assertThrows(RecursoNaoEncontradoException.class, () -> atividadeService.criar(
                 new AtividadeRequest(1L, 2L, 3L, 4L, "Lab 1", "Descrição", prazo, List.of(99L))));
         verify(atividadeRepository, never()).save(any());
+    }
+
+    // Validação dos campos obrigatórios (US6)
+
+    private void assertCamposObrigatorios(AtividadeRequest dados, String mensagem) {
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividadeService.criar(dados));
+        assertEquals(mensagem, erro.getMessage());
+        verify(atividadeRepository, never()).save(any());
+    }
+
+    @Test
+    void criarExigeDados() {
+        assertCamposObrigatorios(null, "Turma, problema, estratégia de avaliação e LLM padrão são obrigatórios.");
+    }
+
+    @Test
+    void criarExigeProblema() {
+        assertCamposObrigatorios(request(null, 2L),
+                "Turma, problema, estratégia de avaliação e LLM padrão são obrigatórios.");
+    }
+
+    @Test
+    void criarExigeEstrategia() {
+        assertCamposObrigatorios(new AtividadeRequest(1L, 2L, null, 4L, "Lab 1", "Descrição", prazo),
+                "Turma, problema, estratégia de avaliação e LLM padrão são obrigatórios.");
+    }
+
+    @Test
+    void criarExigeDescricao() {
+        assertCamposObrigatorios(new AtividadeRequest(1L, 2L, 3L, 4L, "Lab 1", "", prazo),
+                "Título, descrição e prazo para submissão são obrigatórios.");
+    }
+
+    @Test
+    void criarExigePrazo() {
+        assertCamposObrigatorios(new AtividadeRequest(1L, 2L, 3L, 4L, "Lab 1", "Descrição", null),
+                "Título, descrição e prazo para submissão são obrigatórios.");
+    }
+
+    @Test
+    void criarIgnoraIdsNulosNaListaDeAdicionais() {
+        mockarAssociacoes();
+        when(atividadeRepository.save(any(Atividade.class))).thenAnswer(i -> i.getArgument(0));
+        List<Long> adicionais = new ArrayList<>();
+        adicionais.add(null);
+
+        Atividade atividade = atividadeService.criar(
+                new AtividadeRequest(1L, 2L, 3L, 4L, "Lab 1", "Descrição", prazo, adicionais));
+
+        assertTrue(atividade.getLlmsAdicionais().isEmpty());
+    }
+
+    @Test
+    void criarComOMesmoAdicionalRepetidoAssociaUmaUnicaVez() {
+        mockarAssociacoes();
+        ModeloLlm adicional = new ModeloLlm("gpt-4o", "https://api.openai.com/v1", "chave2");
+        when(modeloLlmService.buscar(5L)).thenReturn(adicional);
+        when(atividadeRepository.save(any(Atividade.class))).thenAnswer(i -> i.getArgument(0));
+
+        Atividade atividade = atividadeService.criar(
+                new AtividadeRequest(1L, 2L, 3L, 4L, "Lab 1", "Descrição", prazo, List.of(5L, 5L)));
+
+        assertEquals(1, atividade.getLlmsAdicionais().size());
     }
 }
