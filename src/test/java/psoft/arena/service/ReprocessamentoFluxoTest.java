@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -43,7 +44,7 @@ class ReprocessamentoFluxoTest {
 
     @MockitoBean
     private AvaliadorSubmissao avaliador;
-    @MockitoBean
+    @MockitoSpyBean
     private NotificadorSubmissao notificador;
 
     @Autowired
@@ -111,6 +112,7 @@ class ReprocessamentoFluxoTest {
                 StatusSubmissao.FALHA, StatusSubmissao.EM_FILA, StatusSubmissao.PROCESSANDO,
                 StatusSubmissao.CONCLUIDA), historico);
         verify(notificador, times(6)).notificar(any(HistoricoSubmissao.class));
+        verify(notificador).notificarResultadoDisponivel(any());
         assertEquals(1, submissaoRepository.countByEstudanteMatriculaAndAtividadeId(matricula, atividadeId));
     }
 }

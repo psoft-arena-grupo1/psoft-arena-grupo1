@@ -18,6 +18,7 @@ import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.Avaliacao;
 import psoft.arena.model.Estudante;
+import psoft.arena.model.HistoricoSubmissao;
 import psoft.arena.model.Submissao;
 import psoft.arena.repository.AvaliacaoRepository;
 import psoft.arena.repository.SubmissaoRepository;
@@ -30,17 +31,15 @@ public class SubmissaoService {
     private final AtividadeService atividadeService;
     private final EstudanteService estudanteService;
     private final ApplicationEventPublisher eventos;
-    private final NotificadorSubmissao notificador;
     private final AvaliacaoRepository avaliacaoRepository;
 
     public SubmissaoService(SubmissaoRepository submissaoRepository, AtividadeService atividadeService,
             EstudanteService estudanteService, ApplicationEventPublisher eventos,
-            NotificadorSubmissao notificador, AvaliacaoRepository avaliacaoRepository) {
+            AvaliacaoRepository avaliacaoRepository) {
         this.submissaoRepository = submissaoRepository;
         this.atividadeService = atividadeService;
         this.estudanteService = estudanteService;
         this.eventos = eventos;
-        this.notificador = notificador;
         this.avaliacaoRepository = avaliacaoRepository;
     }
 
@@ -79,30 +78,33 @@ public class SubmissaoService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void encaminhar(Long id) {
-        notificador.notificar(buscar(id).encaminhar());
+        publicarMudanca(buscar(id).encaminhar());
     }
 
     public Submissao iniciarProcessamento(Long id) {
         Submissao submissao = buscar(id);
-        notificador.notificar(submissao.iniciarProcessamento());
+        publicarMudanca(submissao.iniciarProcessamento());
         return submissao;
     }
 
     public void concluir(Long id) {
         Submissao submissao = buscar(id);
-        notificador.notificar(submissao.concluir());
-        notificador.notificarResultadoDisponivel(submissao);
+        publicarMudanca(submissao.concluir());
     }
 
     public AcompanhamentoSubmissaoResponse reprocessar(Long id) {
         Submissao submissao = buscar(id);
-        notificador.notificar(submissao.reprocessar());
+        publicarMudanca(submissao.reprocessar());
         eventos.publishEvent(new SubmissaoReprocessadaEvent(submissao.getId()));
         return AcompanhamentoSubmissaoResponse.de(submissao);
     }
 
     public void falhar(Long id) {
-        notificador.notificar(buscar(id).falhar());
+        publicarMudanca(buscar(id).falhar());
+    }
+
+    private void publicarMudanca(HistoricoSubmissao registro) {
+        eventos.publishEvent(new StatusSubmissaoAlteradoEvent(registro));
     }
 
     private Submissao buscar(Long id) {
