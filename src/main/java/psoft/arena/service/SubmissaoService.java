@@ -105,7 +105,7 @@ public class SubmissaoService {
         Atividade atividade = atividadeService.buscar(atividadeId);
         if (!atividade.getTurma().ehResponsavel(professor)) {
             throw new AcessoNegadoException(
-                    "O professor só pode consultar submissões das turmas pelas quais é responsável.");
+                    "O professor só pode consultar dados das turmas pelas quais é responsável.");
         }
     }
 

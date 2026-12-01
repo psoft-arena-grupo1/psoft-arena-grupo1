@@ -27,6 +27,7 @@ import psoft.arena.dto.DesempenhoEstudanteResponse;
 import psoft.arena.dto.ResultadoAvaliacaoResponse;
 import psoft.arena.exception.AcessoNegadoException;
 import psoft.arena.exception.NaoAutenticadoException;
+import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.exception.TransicaoInvalidaException;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.Avaliacao;
@@ -127,7 +128,7 @@ class DesempenhoServiceTest {
         AcessoNegadoException erro = assertThrows(AcessoNegadoException.class,
                 () -> desempenhoService.desempenhoDaAtividade(1L, "Prof. Souza"));
 
-        assertEquals("O professor só pode consultar submissões das turmas pelas quais é responsável.",
+        assertEquals("O professor só pode consultar dados das turmas pelas quais é responsável.",
                 erro.getMessage());
         verifyNoInteractions(submissaoRepository, avaliacaoRepository);
     }
@@ -329,6 +330,84 @@ class DesempenhoServiceTest {
                 () -> desempenhoService.desempenhoPorEstudante(1L, "   "));
 
         verifyNoInteractions(atividadeService, submissaoRepository, avaliacaoRepository);
+    }
+
+    // Precedência de erros, arredondamento e consistência agregado x individual (Etapa 3)
+
+    @Test
+    void atividadeInexistenteLanca404AntesDeVerificarVinculoNoAgregado() {
+        when(atividadeService.buscar(9L))
+                .thenThrow(new RecursoNaoEncontradoException("Atividade não encontrada."));
+
+        RecursoNaoEncontradoException erro = assertThrows(RecursoNaoEncontradoException.class,
+                () -> desempenhoService.desempenhoDaAtividade(9L, "Prof. Souza"));
+
+        assertEquals("Atividade não encontrada.", erro.getMessage());
+        verifyNoInteractions(submissaoRepository, avaliacaoRepository);
+    }
+
+    @Test
+    void atividadeInexistenteLanca404AntesDeVerificarVinculoNasLinhas() {
+        when(atividadeService.buscar(9L))
+                .thenThrow(new RecursoNaoEncontradoException("Atividade não encontrada."));
+
+        RecursoNaoEncontradoException erro = assertThrows(RecursoNaoEncontradoException.class,
+                () -> desempenhoService.desempenhoPorEstudante(9L, "Prof. Souza"));
+
+        assertEquals("Atividade não encontrada.", erro.getMessage());
+        verifyNoInteractions(submissaoRepository, avaliacaoRepository);
+    }
+
+    @Test
+    void mediaUsaHalfUpQuandoEmpateNaTerceiraCasaDecimal() {
+        Estudante pedro = new Estudante("Pedro", "789", "pedro@email.com");
+        Estudante ana = new Estudante("Ana", "012", "ana@email.com");
+        turma.adicionarEstudante(pedro);
+        turma.adicionarEstudante(ana);
+        Submissao deMaria = submissao(maria, 1, 80L);
+        Submissao deJoao = submissao(joao, 1, 81L);
+        Submissao dePedro = submissao(pedro, 1, 82L);
+        Submissao deAna = submissao(ana, 1, 83L);
+        atividade.encerrar();
+        mockarBuscaDaAtividade(1L);
+        when(submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(1L))
+                .thenReturn(List.of(deMaria, deJoao, dePedro, deAna));
+        when(avaliacaoRepository.findBySubmissaoId(80L))
+                .thenReturn(Optional.of(avaliacaoConcluida(deMaria, "8.50")));
+        when(avaliacaoRepository.findBySubmissaoId(81L))
+                .thenReturn(Optional.of(avaliacaoConcluida(deJoao, "8.51")));
+        when(avaliacaoRepository.findBySubmissaoId(82L))
+                .thenReturn(Optional.of(avaliacaoConcluida(dePedro, "8.50")));
+        when(avaliacaoRepository.findBySubmissaoId(83L))
+                .thenReturn(Optional.of(avaliacaoConcluida(deAna, "8.51")));
+
+        DesempenhoAtividadeResponse resposta = desempenhoService.desempenhoDaAtividade(1L, PROFESSOR);
+
+        // (8.50 + 8.51 + 8.50 + 8.51) / 4 = 8.505 -> HALF_UP -> 8.51
+        assertEquals(new BigDecimal("8.51"), resposta.media());
+        assertEquals(new BigDecimal("8.51"), resposta.maiorNota());
+        assertEquals(new BigDecimal("8.50"), resposta.menorNota());
+    }
+
+    @Test
+    void agregadoDerivaDasMesmasLinhasDoDesempenhoIndividual() {
+        Submissao deMaria = submissao(maria, 1, 70L);
+        Submissao deJoao = submissao(joao, 1, 71L);
+        atividade.encerrar();
+        mockarBuscaDaAtividade(1L);
+        when(submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(1L)).thenReturn(List.of(deMaria, deJoao));
+        when(avaliacaoRepository.findBySubmissaoId(70L))
+                .thenReturn(Optional.of(avaliacaoConcluida(deMaria, "8.00")));
+        when(avaliacaoRepository.findBySubmissaoId(71L)).thenReturn(Optional.of(new Avaliacao(deJoao)));
+
+        DesempenhoAtividadeResponse agregado = desempenhoService.desempenhoDaAtividade(1L, PROFESSOR);
+        List<DesempenhoEstudanteResponse> linhas = desempenhoService.desempenhoPorEstudante(1L, PROFESSOR);
+
+        long linhasComNota = linhas.stream().filter(linha -> linha.nota() != null).count();
+        long linhasComSubmissao = linhas.stream().filter(linha -> linha.versao() != null).count();
+        assertEquals(linhas.size(), agregado.qtdEstudantes());
+        assertEquals(linhasComSubmissao, agregado.qtdComSubmissoes());
+        assertEquals(linhasComNota, agregado.avaliacoesConcluidas());
     }
 
     private DesempenhoEstudanteResponse porMatricula(List<DesempenhoEstudanteResponse> respostas,

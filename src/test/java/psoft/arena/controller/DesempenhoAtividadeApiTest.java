@@ -1,9 +1,12 @@
 package psoft.arena.controller;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -101,6 +104,14 @@ class DesempenhoAtividadeApiTest {
         Avaliacao avaliacao = new Avaliacao(submissao);
         avaliacao.falhar(motivo);
         avaliacaoRepository.save(avaliacao);
+    }
+
+    private void avaliacaoEmProcessamento(Integer submissaoId) {
+        Submissao submissao = submissao(submissaoId);
+        submissao.encaminhar();
+        submissao.iniciarProcessamento();
+        submissao.concluir();
+        avaliacaoRepository.save(new Avaliacao(submissao));
     }
 
     private void encerrar(Integer atividade) throws Exception {
@@ -209,7 +220,7 @@ class DesempenhoAtividadeApiTest {
         mvc.perform(get(urlDesempenho()).header("X-Professor", OUTRO_PROFESSOR))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.mensagem")
-                        .value("O professor só pode consultar submissões das turmas pelas quais é responsável."));
+                        .value("O professor só pode consultar dados das turmas pelas quais é responsável."));
     }
 
     @Test
@@ -267,5 +278,73 @@ class DesempenhoAtividadeApiTest {
                 .andExpect(jsonPath("$.media").value(7.5))
                 .andExpect(jsonPath("$.maiorNota").value(7.5))
                 .andExpect(jsonPath("$.menorNota").value(7.5));
+    }
+
+    @Test
+    void avaliacaoAindaEmProcessamentoNaoEntraNasNotasNoNivelApi() throws Exception {
+        Integer deMaria = submeter(atividadeId, "123");
+        avaliacaoEmProcessamento(deMaria);
+        encerrar(atividadeId);
+
+        mvc.perform(comoProfessor(urlDesempenho()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.qtdEstudantes").value(2))
+                .andExpect(jsonPath("$.qtdComSubmissoes").value(1))
+                .andExpect(jsonPath("$.avaliacoesConcluidas").value(0))
+                .andExpect(jsonPath("$.media").value(nullValue()))
+                .andExpect(jsonPath("$.maiorNota").value(nullValue()))
+                .andExpect(jsonPath("$.menorNota").value(nullValue()));
+    }
+
+    @Test
+    void limitesZeroEDezMantemMaiorDezEMenorZeroComEscalaDeDuasCasas() throws Exception {
+        Integer deMaria = submeter(atividadeId, "123");
+        Integer deJoao = submeter(atividadeId, "456");
+        concluirAvaliacao(deMaria, "10");
+        concluirAvaliacao(deJoao, "0");
+        encerrar(atividadeId);
+
+        mvc.perform(comoProfessor(urlDesempenho()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avaliacoesConcluidas").value(2))
+                .andExpect(jsonPath("$.media").value(5.0))
+                .andExpect(jsonPath("$.maiorNota").value(10.0))
+                .andExpect(jsonPath("$.menorNota").value(0.0))
+                .andExpect(content().string(containsString("\"maiorNota\":10.00")))
+                .andExpect(content().string(containsString("\"menorNota\":0.00")));
+    }
+
+    @Test
+    void notaUnicaMantemMediaMaiorEMenorIguais() throws Exception {
+        Integer deMaria = submeter(atividadeId, "123");
+        concluirAvaliacao(deMaria, "8.5");
+        encerrar(atividadeId);
+
+        mvc.perform(comoProfessor(urlDesempenho()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avaliacoesConcluidas").value(1))
+                .andExpect(jsonPath("$.media").value(8.5))
+                .andExpect(jsonPath("$.maiorNota").value(8.5))
+                .andExpect(jsonPath("$.menorNota").value(8.5));
+    }
+
+    @Test
+    void submissaoDeEstudanteRemovidoDaTurmaEhIgnoradaNoAgregado() throws Exception {
+        Integer deMaria = submeter(atividadeId, "123");
+        Integer deJoao = submeter(atividadeId, "456");
+        concluirAvaliacao(deMaria, "7");
+        concluirAvaliacao(deJoao, "10");
+        mvc.perform(delete("/turmas/" + turmaId + "/estudantes/456"))
+                .andExpect(status().isNoContent());
+        encerrar(atividadeId);
+
+        mvc.perform(comoProfessor(urlDesempenho()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.qtdEstudantes").value(1))
+                .andExpect(jsonPath("$.qtdComSubmissoes").value(1))
+                .andExpect(jsonPath("$.avaliacoesConcluidas").value(1))
+                .andExpect(jsonPath("$.media").value(7.0))
+                .andExpect(jsonPath("$.maiorNota").value(7.0))
+                .andExpect(jsonPath("$.menorNota").value(7.0));
     }
 }

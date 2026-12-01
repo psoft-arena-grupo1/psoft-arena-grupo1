@@ -45,7 +45,7 @@ public class DesempenhoService {
     public DesempenhoAtividadeResponse desempenhoDaAtividade(Long atividadeId, String professor) {
         Atividade atividade = verificarProfessorDaAtividade(atividadeId, professor);
         List<Submissao> submissoes = submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(atividadeId);
-        return agregar(atividadeId, atividade.getTurma().getEstudantes().size(), submissoes);
+        return agregar(atividadeId, linhasDaTurma(atividade, submissoes));
     }
 
     /**
@@ -59,7 +59,7 @@ public class DesempenhoService {
         Atividade atividade = atividadeService.buscar(atividadeId);
         if (!atividade.getTurma().ehResponsavel(professor)) {
             throw new AcessoNegadoException(
-                    "O professor só pode consultar submissões das turmas pelas quais é responsável.");
+                    "O professor só pode consultar dados das turmas pelas quais é responsável.");
         }
         if (atividade.getStatus() != StatusAtividade.CONCLUIDA) {
             throw new TransicaoInvalidaException("O desempenho só pode ser consultado para atividades concluídas.");
@@ -75,12 +75,8 @@ public class DesempenhoService {
     public List<DesempenhoEstudanteResponse> desempenhoPorEstudante(Long atividadeId, String professor) {
         Atividade atividade = verificarProfessorDaAtividade(atividadeId, professor);
         List<Submissao> submissoes = submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(atividadeId);
-        Map<String, LinhaDesempenho> linhasPorMatricula = new LinkedHashMap<>();
-        for (LinhaDesempenho linha : linhasPorEstudante(submissoes)) {
-            linhasPorMatricula.put(linha.submissao().getEstudante().getMatricula(), linha);
-        }
-        return atividade.getTurma().getEstudantes().stream()
-                .map(estudante -> linhaEstudante(estudante, linhasPorMatricula.get(estudante.getMatricula())))
+        return linhasDaTurma(atividade, submissoes).stream()
+                .map(this::linhaEstudante)
                 .sorted(Comparator
                         .comparing(DesempenhoEstudanteResponse::estudanteNome,
                                 Comparator.nullsLast(String::compareTo))
@@ -88,12 +84,13 @@ public class DesempenhoService {
                 .toList();
     }
 
-    private DesempenhoEstudanteResponse linhaEstudante(Estudante estudante, LinhaDesempenho linha) {
-        if (linha == null) {
+    private DesempenhoEstudanteResponse linhaEstudante(LinhaDesempenho linha) {
+        Estudante estudante = linha.estudante();
+        Submissao submissao = linha.submissao();
+        if (submissao == null) {
             return new DesempenhoEstudanteResponse(estudante.getMatricula(), estudante.getNome(), null, null, null,
                     null);
         }
-        Submissao submissao = linha.submissao();
         BigDecimal nota = linha.nota();
         return new DesempenhoEstudanteResponse(estudante.getMatricula(), estudante.getNome(), submissao.getVersao(),
                 submissao.getStatus(), nota,
@@ -101,34 +98,43 @@ public class DesempenhoService {
     }
 
     /**
-     * Reduz as submissões da atividade a uma linha por estudante, guardando a última versão e a nota
-     * disponível (apenas avaliações concluídas). Reutilizado pelo desempenho individual da Etapa 2.
+     * Reduz as submissões da atividade a uma linha por estudante da turma, guardando a última versão e a
+     * nota disponível (apenas avaliações concluídas). Submissões de estudantes removidos da turma são
+     * ignoradas, mantendo agregado e desempenho individual sobre o mesmo roster.
      */
-    private List<LinhaDesempenho> linhasPorEstudante(List<Submissao> submissoes) {
+    private List<LinhaDesempenho> linhasDaTurma(Atividade atividade, List<Submissao> submissoes) {
         Map<String, Submissao> ultimas = new LinkedHashMap<>();
         for (Submissao submissao : submissoes) {
             ultimas.merge(submissao.getEstudante().getMatricula(), submissao,
                     (atual, candidata) -> candidata.getVersao() > atual.getVersao() ? candidata : atual);
         }
-        return ultimas.values().stream().map(this::linha).toList();
+        return atividade.getTurma().getEstudantes().stream()
+                .map(estudante -> linha(estudante, ultimas.get(estudante.getMatricula())))
+                .toList();
     }
 
-    private LinhaDesempenho linha(Submissao submissao) {
+    private LinhaDesempenho linha(Estudante estudante, Submissao submissao) {
+        if (submissao == null) {
+            return new LinhaDesempenho(estudante, null, null, null);
+        }
         Avaliacao avaliacao = avaliacaoRepository.findBySubmissaoId(submissao.getId()).orElse(null);
         boolean disponivel = avaliacao != null && avaliacao.resultadoDisponivel();
-        return new LinhaDesempenho(submissao, disponivel ? avaliacao.getNota() : null, avaliacao);
+        return new LinhaDesempenho(estudante, submissao, disponivel ? avaliacao.getNota() : null, avaliacao);
     }
 
     /**
-     * Deriva os agregados a partir das linhas por estudante. Reutilizado pela Etapa 2.
+     * Deriva os agregados a partir das linhas por estudante da turma.
      */
-    private DesempenhoAtividadeResponse agregar(Long atividadeId, int qtdEstudantes, List<Submissao> submissoes) {
-        List<LinhaDesempenho> linhas = linhasPorEstudante(submissoes);
+    private DesempenhoAtividadeResponse agregar(Long atividadeId, List<LinhaDesempenho> linhas) {
+        int qtdComSubmissoes = 0;
         int avaliacoesConcluidas = 0;
         BigDecimal soma = BigDecimal.ZERO;
         BigDecimal maiorNota = null;
         BigDecimal menorNota = null;
         for (LinhaDesempenho linha : linhas) {
+            if (linha.submissao() != null) {
+                qtdComSubmissoes++;
+            }
             BigDecimal nota = linha.nota();
             if (nota == null) {
                 continue;
@@ -144,10 +150,12 @@ public class DesempenhoService {
         }
         BigDecimal media = avaliacoesConcluidas == 0 ? null
                 : soma.divide(BigDecimal.valueOf(avaliacoesConcluidas), 2, RoundingMode.HALF_UP);
-        return new DesempenhoAtividadeResponse(atividadeId, qtdEstudantes, linhas.size(), avaliacoesConcluidas,
+        maiorNota = maiorNota == null ? null : maiorNota.setScale(2, RoundingMode.HALF_UP);
+        menorNota = menorNota == null ? null : menorNota.setScale(2, RoundingMode.HALF_UP);
+        return new DesempenhoAtividadeResponse(atividadeId, linhas.size(), qtdComSubmissoes, avaliacoesConcluidas,
                 media, maiorNota, menorNota);
     }
 
-    private record LinhaDesempenho(Submissao submissao, BigDecimal nota, Avaliacao avaliacao) {
+    private record LinhaDesempenho(Estudante estudante, Submissao submissao, BigDecimal nota, Avaliacao avaliacao) {
     }
 }
