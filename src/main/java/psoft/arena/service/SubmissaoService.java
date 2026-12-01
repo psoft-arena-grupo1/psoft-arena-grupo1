@@ -14,11 +14,13 @@ import psoft.arena.dto.DetalheSubmissaoResponse;
 import psoft.arena.dto.ResumoSubmissaoResponse;
 import psoft.arena.dto.SubmissaoRequest;
 import psoft.arena.exception.AcessoNegadoException;
+import psoft.arena.exception.NaoAutenticadoException;
 import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.Avaliacao;
 import psoft.arena.model.Estudante;
 import psoft.arena.model.HistoricoSubmissao;
+import psoft.arena.model.StatusSubmissao;
 import psoft.arena.model.Submissao;
 import psoft.arena.repository.AvaliacaoRepository;
 import psoft.arena.repository.SubmissaoRepository;
@@ -74,6 +76,37 @@ public class SubmissaoService {
         Submissao submissao = submissaoRepository.findByIdAndEstudanteMatricula(id, estudante.getMatricula())
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Submissão não encontrada."));
         return DetalheSubmissaoResponse.de(submissao, ultimaAvaliacao(submissao));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ResumoSubmissaoResponse> listarDaAtividade(Long atividadeId, String professor,
+            StatusSubmissao status) {
+        verificarProfessorDaAtividade(atividadeId, professor);
+        List<Submissao> submissoes = status == null
+                ? submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(atividadeId)
+                : submissaoRepository.findByAtividadeIdAndStatusOrderByDataHoraDesc(atividadeId, status);
+        return submissoes.stream()
+                .map(submissao -> ResumoSubmissaoResponse.de(submissao, ultimaAvaliacao(submissao)))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public DetalheSubmissaoResponse buscarDaAtividade(Long atividadeId, Long id, String professor) {
+        verificarProfessorDaAtividade(atividadeId, professor);
+        Submissao submissao = submissaoRepository.findByIdAndAtividadeId(id, atividadeId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Submissão não encontrada."));
+        return DetalheSubmissaoResponse.de(submissao, ultimaAvaliacao(submissao));
+    }
+
+    private void verificarProfessorDaAtividade(Long atividadeId, String professor) {
+        if (vazio(professor)) {
+            throw new NaoAutenticadoException("Identifique o professor pelo cabeçalho X-Professor.");
+        }
+        Atividade atividade = atividadeService.buscar(atividadeId);
+        if (!atividade.getTurma().ehResponsavel(professor)) {
+            throw new AcessoNegadoException(
+                    "O professor só pode consultar submissões das turmas pelas quais é responsável.");
+        }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

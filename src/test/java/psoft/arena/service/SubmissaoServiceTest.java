@@ -33,6 +33,7 @@ import psoft.arena.dto.DetalheSubmissaoResponse;
 import psoft.arena.dto.ResumoSubmissaoResponse;
 import psoft.arena.dto.SubmissaoRequest;
 import psoft.arena.exception.AcessoNegadoException;
+import psoft.arena.exception.NaoAutenticadoException;
 import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.Avaliacao;
@@ -488,5 +489,85 @@ class SubmissaoServiceTest {
         when(submissaoRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThrows(RecursoNaoEncontradoException.class, () -> submissaoService.reprocessar(99L));
+    }
+
+    // US14 - Consulta das submissões de uma atividade pelo professor
+
+    private static final String PROFESSOR = "Prof. Silva";
+
+    @Test
+    void listarDaAtividadeSemFiltroRetornaTodasAsSubmissoes() {
+        Submissao submissao = novaSubmissao();
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+        when(submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(1L)).thenReturn(List.of(submissao));
+
+        List<ResumoSubmissaoResponse> respostas = submissaoService.listarDaAtividade(1L, PROFESSOR, null);
+
+        assertEquals(1, respostas.size());
+        assertEquals("123", respostas.get(0).matricula());
+        assertEquals("Maria", respostas.get(0).estudanteNome());
+        verify(submissaoRepository, never()).findByAtividadeIdAndStatusOrderByDataHoraDesc(any(), any());
+    }
+
+    @Test
+    void listarDaAtividadeComFiltroConsultaPeloStatus() {
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+        when(submissaoRepository.findByAtividadeIdAndStatusOrderByDataHoraDesc(1L, StatusSubmissao.FALHA))
+                .thenReturn(List.of());
+
+        List<ResumoSubmissaoResponse> respostas =
+                submissaoService.listarDaAtividade(1L, PROFESSOR, StatusSubmissao.FALHA);
+
+        assertTrue(respostas.isEmpty());
+        verify(submissaoRepository, never()).findByAtividadeIdOrderByDataHoraDesc(any());
+    }
+
+    @Test
+    void listarDaAtividadeSemProfessorLancaNaoAutenticadoSemConsultar() {
+        assertThrows(NaoAutenticadoException.class, () -> submissaoService.listarDaAtividade(1L, " ", null));
+        assertThrows(NaoAutenticadoException.class, () -> submissaoService.listarDaAtividade(1L, null, null));
+
+        verifyNoInteractions(atividadeService, submissaoRepository);
+    }
+
+    @Test
+    void listarDaAtividadeDeOutroProfessorNegaAcesso() {
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+
+        assertThrows(AcessoNegadoException.class,
+                () -> submissaoService.listarDaAtividade(1L, "Prof. Souza", null));
+
+        verifyNoInteractions(submissaoRepository);
+    }
+
+    @Test
+    void buscarDaAtividadeRetornaDetalheDaSubmissao() {
+        Submissao submissao = novaSubmissao();
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+        when(submissaoRepository.findByIdAndAtividadeId(5L, 1L)).thenReturn(Optional.of(submissao));
+
+        DetalheSubmissaoResponse resposta = submissaoService.buscarDaAtividade(1L, 5L, PROFESSOR);
+
+        assertEquals("123", resposta.matricula());
+        assertEquals(CODIGO, resposta.codigoFonte());
+    }
+
+    @Test
+    void buscarDaAtividadeSubmissaoDeOutraAtividadeLancaNaoEncontrado() {
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+        when(submissaoRepository.findByIdAndAtividadeId(5L, 1L)).thenReturn(Optional.empty());
+
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> submissaoService.buscarDaAtividade(1L, 5L, PROFESSOR));
+    }
+
+    @Test
+    void buscarDaAtividadeDeOutroProfessorNegaAcesso() {
+        when(atividadeService.buscar(1L)).thenReturn(atividade);
+
+        assertThrows(AcessoNegadoException.class,
+                () -> submissaoService.buscarDaAtividade(1L, 5L, "Prof. Souza"));
+
+        verifyNoInteractions(submissaoRepository);
     }
 }
