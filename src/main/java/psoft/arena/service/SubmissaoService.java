@@ -10,12 +10,16 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import psoft.arena.dto.AcompanhamentoSubmissaoResponse;
+import psoft.arena.dto.DetalheSubmissaoResponse;
+import psoft.arena.dto.ResumoSubmissaoResponse;
 import psoft.arena.dto.SubmissaoRequest;
 import psoft.arena.exception.AcessoNegadoException;
 import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
+import psoft.arena.model.Avaliacao;
 import psoft.arena.model.Estudante;
 import psoft.arena.model.Submissao;
+import psoft.arena.repository.AvaliacaoRepository;
 import psoft.arena.repository.SubmissaoRepository;
 
 @Service
@@ -27,14 +31,17 @@ public class SubmissaoService {
     private final EstudanteService estudanteService;
     private final ApplicationEventPublisher eventos;
     private final NotificadorSubmissao notificador;
+    private final AvaliacaoRepository avaliacaoRepository;
 
     public SubmissaoService(SubmissaoRepository submissaoRepository, AtividadeService atividadeService,
-            EstudanteService estudanteService, ApplicationEventPublisher eventos, NotificadorSubmissao notificador) {
+            EstudanteService estudanteService, ApplicationEventPublisher eventos,
+            NotificadorSubmissao notificador, AvaliacaoRepository avaliacaoRepository) {
         this.submissaoRepository = submissaoRepository;
         this.atividadeService = atividadeService;
         this.estudanteService = estudanteService;
         this.eventos = eventos;
         this.notificador = notificador;
+        this.avaliacaoRepository = avaliacaoRepository;
     }
 
     public Submissao submeter(Long atividadeId, SubmissaoRequest dados) {
@@ -54,19 +61,20 @@ public class SubmissaoService {
         return submissao;
     }
 
-    @Transactional(readOnly = true)
-    public List<AcompanhamentoSubmissaoResponse> listarDoEstudante(String matricula) {
+   @Transactional(readOnly = true)
+    public List<ResumoSubmissaoResponse> listarDoEstudante(String matricula) {
         Estudante estudante = estudanteService.buscar(matricula);
         return submissaoRepository.findByEstudanteMatriculaOrderByDataHoraDesc(estudante.getMatricula())
-                .stream().map(AcompanhamentoSubmissaoResponse::de).toList();
+                .stream().map(submissao -> ResumoSubmissaoResponse.de(submissao, ultimaAvaliacao(submissao)))
+                .toList();
     }
 
     @Transactional(readOnly = true)
-    public AcompanhamentoSubmissaoResponse buscarDoEstudante(String matricula, Long id) {
+    public DetalheSubmissaoResponse buscarDoEstudante(String matricula, Long id) {
         Estudante estudante = estudanteService.buscar(matricula);
-        return submissaoRepository.findByIdAndEstudanteMatricula(id, estudante.getMatricula())
-                .map(AcompanhamentoSubmissaoResponse::de)
+        Submissao submissao = submissaoRepository.findByIdAndEstudanteMatricula(id, estudante.getMatricula())
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Submissão não encontrada."));
+        return DetalheSubmissaoResponse.de(submissao, ultimaAvaliacao(submissao));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -101,4 +109,9 @@ public class SubmissaoService {
         return submissaoRepository.findById(id)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Submissão não encontrada."));
     }
+
+    private Avaliacao ultimaAvaliacao(Submissao submissao) {
+        return avaliacaoRepository.findBySubmissaoId(submissao.getId()).orElse(null);
+    }
+
 }
