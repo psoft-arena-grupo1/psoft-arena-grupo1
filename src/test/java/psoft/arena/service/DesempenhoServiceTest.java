@@ -1,6 +1,7 @@
 package psoft.arena.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.never;
@@ -22,6 +23,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import psoft.arena.dto.DesempenhoAtividadeResponse;
+import psoft.arena.dto.DesempenhoEstudanteResponse;
+import psoft.arena.dto.ResultadoAvaliacaoResponse;
 import psoft.arena.exception.AcessoNegadoException;
 import psoft.arena.exception.NaoAutenticadoException;
 import psoft.arena.exception.TransicaoInvalidaException;
@@ -31,6 +34,8 @@ import psoft.arena.model.EstrategiaAvaliacao;
 import psoft.arena.model.Estudante;
 import psoft.arena.model.ModeloLlm;
 import psoft.arena.model.Problema;
+import psoft.arena.model.StatusAvaliacao;
+import psoft.arena.model.StatusSubmissao;
 import psoft.arena.model.Submissao;
 import psoft.arena.model.TipoEstrategia;
 import psoft.arena.model.Turma;
@@ -245,5 +250,90 @@ class DesempenhoServiceTest {
         assertEquals(new BigDecimal("7.25"), resposta.media());
         assertEquals(new BigDecimal("7.25"), resposta.maiorNota());
         assertEquals(new BigDecimal("7.25"), resposta.menorNota());
+    }
+
+    // Desempenho individual por estudante (Etapa 2)
+
+    @Test
+    void listaIncluiEstudanteSemSubmissaoComCamposDeSubmissaoNulos() {
+        Submissao deMaria = submissao(maria, 1, 50L);
+        atividade.encerrar();
+        mockarBuscaDaAtividade(1L);
+        when(submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(1L)).thenReturn(List.of(deMaria));
+        when(avaliacaoRepository.findBySubmissaoId(50L))
+                .thenReturn(Optional.of(avaliacaoConcluida(deMaria, "8.00")));
+
+        List<DesempenhoEstudanteResponse> resposta = desempenhoService.desempenhoPorEstudante(1L, PROFESSOR);
+
+        assertEquals(2, resposta.size());
+        DesempenhoEstudanteResponse semSubmissao = porMatricula(resposta, "456");
+        assertEquals("João", semSubmissao.estudanteNome());
+        assertNull(semSubmissao.versao());
+        assertNull(semSubmissao.status());
+        assertNull(semSubmissao.nota());
+        assertNull(semSubmissao.avaliacao());
+        assertEquals(new BigDecimal("8.00"), porMatricula(resposta, "123").nota());
+    }
+
+    @Test
+    void listaOrdenadaPeloNomeDoEstudante() {
+        atividade.encerrar();
+        mockarBuscaDaAtividade(1L);
+        when(submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(1L)).thenReturn(List.of());
+
+        List<DesempenhoEstudanteResponse> resposta = desempenhoService.desempenhoPorEstudante(1L, PROFESSOR);
+
+        assertEquals(List.of("João", "Maria"),
+                resposta.stream().map(DesempenhoEstudanteResponse::estudanteNome).toList());
+        verifyNoInteractions(avaliacaoRepository);
+    }
+
+    @Test
+    void avaliacaoDetalhadaSoApareceQuandoOResultadoEstaDisponivel() {
+        Submissao deMaria = submissao(maria, 1, 60L);
+        Submissao deJoao = submissao(joao, 1, 61L);
+        atividade.encerrar();
+        mockarBuscaDaAtividade(1L);
+        when(submissaoRepository.findByAtividadeIdOrderByDataHoraDesc(1L)).thenReturn(List.of(deMaria, deJoao));
+        when(avaliacaoRepository.findBySubmissaoId(60L))
+                .thenReturn(Optional.of(avaliacaoConcluida(deMaria, "9.00")));
+        when(avaliacaoRepository.findBySubmissaoId(61L)).thenReturn(Optional.of(new Avaliacao(deJoao)));
+
+        List<DesempenhoEstudanteResponse> resposta = desempenhoService.desempenhoPorEstudante(1L, PROFESSOR);
+
+        DesempenhoEstudanteResponse comResultado = porMatricula(resposta, "123");
+        assertEquals(StatusSubmissao.SUBMETIDA, comResultado.status());
+        assertEquals(new BigDecimal("9.00"), comResultado.nota());
+        ResultadoAvaliacaoResponse avaliacao = comResultado.avaliacao();
+        assertNotNull(avaliacao);
+        assertEquals(StatusAvaliacao.CONCLUIDA, avaliacao.situacao());
+        assertEquals(new BigDecimal("9.00"), avaliacao.nota());
+        assertEquals(List.of("Usa State"), avaliacao.evidencias());
+        assertEquals("Bom projeto.", avaliacao.justificativa());
+
+        DesempenhoEstudanteResponse semResultado = porMatricula(resposta, "456");
+        assertEquals(StatusSubmissao.SUBMETIDA, semResultado.status());
+        assertNull(semResultado.nota());
+        assertNull(semResultado.avaliacao());
+    }
+
+    @Test
+    void desempenhoPorEstudanteSemProfessorLanca401SemTocarRepositorios() {
+        NaoAutenticadoException erro = assertThrows(NaoAutenticadoException.class,
+                () -> desempenhoService.desempenhoPorEstudante(1L, null));
+        assertEquals("Identifique o professor pelo cabeçalho X-Professor.", erro.getMessage());
+
+        assertThrows(NaoAutenticadoException.class,
+                () -> desempenhoService.desempenhoPorEstudante(1L, ""));
+        assertThrows(NaoAutenticadoException.class,
+                () -> desempenhoService.desempenhoPorEstudante(1L, "   "));
+
+        verifyNoInteractions(atividadeService, submissaoRepository, avaliacaoRepository);
+    }
+
+    private DesempenhoEstudanteResponse porMatricula(List<DesempenhoEstudanteResponse> respostas,
+            String matricula) {
+        return respostas.stream().filter(resposta -> resposta.matricula().equals(matricula)).findFirst()
+                .orElseThrow();
     }
 }
