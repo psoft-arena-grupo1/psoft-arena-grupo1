@@ -104,7 +104,7 @@ class AvaliacaoApiTest {
         Integer submissaoId = submeter("123");
         criarAvaliacaoConcluida(submissaoId);
 
-        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao"))
+        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao").header("X-Matricula", "123"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(notNullValue()))
                 .andExpect(jsonPath("$.submissaoId").value(submissaoId))
@@ -119,30 +119,30 @@ class AvaliacaoApiTest {
     void consultarSubmissaoSemAvaliacaoRetorna404() throws Exception {
         Integer submissaoId = submeter("123");
 
-        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao"))
+        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao").header("X-Matricula", "123"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.mensagem").value("Avaliação não encontrada."));
     }
 
     @Test
     void consultarAvaliacaoDeSubmissaoInexistenteRetorna404() throws Exception {
-        mvc.perform(get("/submissoes/999999/avaliacao"))
+        mvc.perform(get("/submissoes/999999/avaliacao").header("X-Matricula", "123"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.mensagem").value("Avaliação não encontrada."));
+                .andExpect(jsonPath("$.mensagem").value("Submissão não encontrada."));
     }
 
     @Test
     void listarTentativasDeSubmissaoSemAvaliacoesRetornaListaVazia() throws Exception {
         Integer submissaoId = submeter("123");
 
-        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao/tentativas"))
+        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao/tentativas").header("X-Matricula", "123"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
     }
 
     @Test
     void listarTentativasDeSubmissaoInexistenteRetorna404() throws Exception {
-        mvc.perform(get("/submissoes/999999/avaliacao/tentativas"))
+        mvc.perform(get("/submissoes/999999/avaliacao/tentativas").header("X-Matricula", "123"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.mensagem").value("Submissão não encontrada."));
     }
@@ -153,7 +153,7 @@ class AvaliacaoApiTest {
         Submissao submissao = submissaoRepository.findById(submissaoId.longValue()).orElseThrow();
         avaliacaoRepository.save(new Avaliacao(submissao));
 
-        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao"))
+        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao").header("X-Matricula", "123"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.submissaoId").value(submissaoId))
                 .andExpect(jsonPath("$.status").value("PROCESSANDO"))
@@ -164,19 +164,35 @@ class AvaliacaoApiTest {
     }
 
     @Test
-    void consultarAvaliacaoDeOutroEstudanteNaoVerificaVinculo() throws Exception {
+    void consultarAvaliacaoDeOutroEstudanteRetorna404() throws Exception {
         criarEstudante("456");
         matricularNaTurma("456");
         Integer submissaoId = submeter("456");
         criarAvaliacaoConcluida(submissaoId);
 
-        // Comportamento atual: nem AvaliacaoController nem AvaliacaoService verificam o vínculo do
-        // estudante identificado por X-Matricula, então consultar a avaliação de uma submissão alheia
-        // retorna 200 com o resultado. Um 403/404 exigiria mudança de produção (fora do escopo desta lane).
         mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao").header("X-Matricula", "123"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.submissaoId").value(submissaoId))
-                .andExpect(jsonPath("$.status").value("CONCLUIDA"))
-                .andExpect(jsonPath("$.nota").value(8.5));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.mensagem").value("Submissão não encontrada."));
+    }
+
+    @Test
+    void listarTentativasDeOutroEstudanteRetorna404() throws Exception {
+        criarEstudante("456");
+        matricularNaTurma("456");
+        Integer submissaoId = submeter("456");
+
+        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao/tentativas").header("X-Matricula", "123"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.mensagem").value("Submissão não encontrada."));
+    }
+
+    @Test
+    void consultarAvaliacaoSemIdentificarOEstudanteRetorna404() throws Exception {
+        Integer submissaoId = submeter("123");
+        criarAvaliacaoConcluida(submissaoId);
+
+        mvc.perform(get("/submissoes/" + submissaoId + "/avaliacao"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.mensagem").value("Estudante não encontrado."));
     }
 }
