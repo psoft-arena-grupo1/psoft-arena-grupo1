@@ -18,7 +18,7 @@ import psoft.arena.model.ModeloLlm;
 @Component
 public class ClienteLlmOpenAi implements ClienteLlm {
 
-    private static final String CAMINHO_COMPLETIONS = "chat/completions";
+    private static final String CAMINHO_COMPLETIONS = "/chat/completions";
 
     private final RestClient.Builder restClientBuilder;
     private final RespostaAvaliacaoLlmParser parser;

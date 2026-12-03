@@ -1,11 +1,13 @@
 package psoft.arena.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -165,5 +167,73 @@ class AvaliadorLlmTest {
         verifyNoInteractions(clienteLlm);
         verifyNoInteractions(composicaoPrompt);
         verify(avaliacaoService, never()).falhar(any(), any());
+    }
+
+    @Test
+    void atividadeSemModelosMarcaAAvaliacaoComoFalha() {
+        ReflectionTestUtils.setField(atividade, "llmPadrao", null);
+        when(avaliacaoService.iniciar(10L)).thenReturn(avaliacao);
+
+        FalhaAvaliacaoException erro = assertThrows(FalhaAvaliacaoException.class,
+                () -> avaliador.avaliar(submissao));
+
+        assertEquals("A atividade não possui modelos de LLM configurados para avaliação.", erro.getMessage());
+        verify(avaliacaoService).falhar(7L, erro.getMessage());
+        verifyNoInteractions(clienteLlm);
+    }
+
+    @Test
+    void erroInesperadoMarcaAAvaliacaoComoFalhaEPreservaACausa() {
+        IllegalStateException causa = new IllegalStateException("estado corrompido");
+        when(avaliacaoService.iniciar(10L)).thenReturn(avaliacao);
+        when(composicaoPrompt.compor(problema, estrategia, CODIGO)).thenThrow(causa);
+
+        FalhaAvaliacaoException erro = assertThrows(FalhaAvaliacaoException.class,
+                () -> avaliador.avaliar(submissao));
+
+        assertEquals("Falha inesperada durante a avaliação automática: estado corrompido", erro.getMessage());
+        assertSame(causa, erro.getCause());
+        verify(avaliacaoService).falhar(7L, erro.getMessage());
+        verifyNoInteractions(clienteLlm);
+    }
+
+    @Test
+    void erroSemMensagemUsaONomeDaExcecaoNoMotivo() {
+        when(avaliacaoService.iniciar(10L)).thenReturn(avaliacao);
+        when(composicaoPrompt.compor(problema, estrategia, CODIGO)).thenThrow(new NullPointerException());
+
+        FalhaAvaliacaoException erro = assertThrows(FalhaAvaliacaoException.class,
+                () -> avaliador.avaliar(submissao));
+
+        assertEquals("Falha inesperada durante a avaliação automática: NullPointerException", erro.getMessage());
+    }
+
+    @Test
+    void falhaAoRegistrarAFalhaNaoEscondeOMotivoOriginal() {
+        when(avaliacaoService.iniciar(10L)).thenReturn(avaliacao);
+        when(composicaoPrompt.compor(problema, estrategia, CODIGO)).thenReturn("PROMPT");
+        when(clienteLlm.avaliar(modelo, "PROMPT")).thenThrow(new FalhaAvaliacaoException("timeout"));
+        doThrow(new IllegalStateException("banco indisponível")).when(avaliacaoService).falhar(any(), any());
+
+        FalhaAvaliacaoException erro = assertThrows(FalhaAvaliacaoException.class,
+                () -> avaliador.avaliar(submissao));
+
+        assertEquals("Modelo grok-3: timeout", erro.getMessage());
+    }
+
+    @Test
+    void modeloSemNomeApareceComoDesconhecidoNoMotivo() {
+        ModeloLlm semNome = new ModeloLlm(null, "https://api.exemplo.com/v1", "chave3");
+        ReflectionTestUtils.setField(semNome, "id", 3L);
+        atividade.adicionarLlm(semNome);
+        when(avaliacaoService.iniciar(10L)).thenReturn(avaliacao);
+        when(composicaoPrompt.compor(problema, estrategia, CODIGO)).thenReturn("PROMPT");
+        when(clienteLlm.avaliar(modelo, "PROMPT"))
+                .thenReturn(new RespostaAvaliacaoLlm(new BigDecimal("8.0"), List.of("e1"), "j1"));
+        when(clienteLlm.avaliar(semNome, "PROMPT")).thenThrow(new FalhaAvaliacaoException("erro HTTP 500"));
+
+        assertThrows(FalhaAvaliacaoException.class, () -> avaliador.avaliar(submissao));
+
+        verify(avaliacaoService).registrarFalhaModelo(7L, 3L, "Modelo desconhecido: erro HTTP 500");
     }
 }
