@@ -72,7 +72,7 @@ class AvaliacaoServiceTest {
     @Autowired
     private EntityManager entityManager;
 
-    private record Cenario(Long submissaoId, Long modeloId) {
+    private record Cenario(Long submissaoId, Long modeloId, String matricula) {
     }
 
     /**
@@ -96,7 +96,7 @@ class AvaliacaoServiceTest {
             Atividade atividade = atividadeRepository.save(new Atividade(problema, turma, estrategia, modelo, "Lab 1",
                     "d", LocalDateTime.now().plusDays(7)));
             Submissao submissao = submissaoRepository.save(new Submissao(estudante, atividade, CODIGO, 1));
-            return new Cenario(submissao.getId(), modelo.getId());
+            return new Cenario(submissao.getId(), modelo.getId(), estudante.getMatricula());
         });
     }
 
@@ -182,7 +182,8 @@ class AvaliacaoServiceTest {
                 "justificativa");
         avaliacaoService.concluir(avaliacaoId, new BigDecimal("9.25"), "evidência", "justificativa");
 
-        AvaliacaoResponse resposta = avaliacaoService.buscarPorSubmissao(cenario.submissaoId());
+        AvaliacaoResponse resposta = avaliacaoService.buscarPorSubmissao(cenario.submissaoId(),
+                cenario.matricula());
 
         assertEquals(cenario.submissaoId(), resposta.submissaoId());
         assertEquals(StatusAvaliacao.CONCLUIDA, resposta.status());
@@ -198,7 +199,7 @@ class AvaliacaoServiceTest {
         Cenario cenario = criarCenario();
 
         RecursoNaoEncontradoException erro = assertThrows(RecursoNaoEncontradoException.class,
-                () -> avaliacaoService.buscarPorSubmissao(cenario.submissaoId()));
+                () -> avaliacaoService.buscarPorSubmissao(cenario.submissaoId(), cenario.matricula()));
 
         assertEquals("Avaliação não encontrada.", erro.getMessage());
     }
@@ -212,8 +213,9 @@ class AvaliacaoServiceTest {
         Avaliacao segunda = avaliacaoService.iniciar(cenario.submissaoId());
         avaliacaoService.concluir(segunda.getId(), new BigDecimal("9.0"), "e1", "j1");
 
-        assertEquals(StatusAvaliacao.CONCLUIDA, avaliacaoService.buscarPorSubmissao(cenario.submissaoId()).status());
-        var tentativas = avaliacaoService.listarTentativas(cenario.submissaoId());
+        assertEquals(StatusAvaliacao.CONCLUIDA, avaliacaoService
+                .buscarPorSubmissao(cenario.submissaoId(), cenario.matricula()).status());
+        var tentativas = avaliacaoService.listarTentativas(cenario.submissaoId(), cenario.matricula());
         assertEquals(2, tentativas.size());
         assertEquals(StatusAvaliacao.FALHA, tentativas.get(0).status());
         assertEquals("timeout", tentativas.get(0).motivoFalha());
@@ -222,6 +224,36 @@ class AvaliacaoServiceTest {
 
     @Test
     void listarTentativasDeSubmissaoInexistenteLancaNaoEncontrado() {
-        assertThrows(RecursoNaoEncontradoException.class, () -> avaliacaoService.listarTentativas(999999L));
+        Cenario cenario = criarCenario();
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> avaliacaoService.listarTentativas(999999L, cenario.matricula()));
+    }
+
+    @Test
+    void buscarAvaliacaoDeOutroEstudanteLancaNaoEncontrado() {
+        Cenario alheio = criarCenario();
+        Cenario proprio = criarCenario();
+
+        RecursoNaoEncontradoException erro = assertThrows(RecursoNaoEncontradoException.class,
+                () -> avaliacaoService.buscarPorSubmissao(alheio.submissaoId(), proprio.matricula()));
+
+        assertEquals("Submissão não encontrada.", erro.getMessage());
+    }
+
+    @Test
+    void listarTentativasDeOutroEstudanteLancaNaoEncontrado() {
+        Cenario alheio = criarCenario();
+        Cenario proprio = criarCenario();
+
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> avaliacaoService.listarTentativas(alheio.submissaoId(), proprio.matricula()));
+    }
+
+    @Test
+    void buscarComMatriculaInexistenteLancaNaoEncontrado() {
+        Cenario cenario = criarCenario();
+
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> avaliacaoService.buscarPorSubmissao(cenario.submissaoId(), "INEXISTENTE"));
     }
 }

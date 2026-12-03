@@ -139,12 +139,12 @@ class ReprocessamentoApiTest {
         novaTentativa.concluir(new BigDecimal("8.0"), "e1", "j1");
         avaliacaoRepository.save(novaTentativa);
 
-        mvc.perform(get("/submissoes/" + id + "/avaliacao/tentativas"))
+        mvc.perform(get("/submissoes/" + id + "/avaliacao/tentativas").header("X-Matricula", "123"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(2)))
                 .andExpect(jsonPath("$[0].status").value("FALHA"))
                 .andExpect(jsonPath("$[1].status").value("CONCLUIDA"));
-        mvc.perform(get("/submissoes/" + id + "/avaliacao"))
+        mvc.perform(get("/submissoes/" + id + "/avaliacao").header("X-Matricula", "123"))
                 .andExpect(jsonPath("$.status").value("CONCLUIDA"))
                 .andExpect(jsonPath("$.nota").value(8.0));
     }

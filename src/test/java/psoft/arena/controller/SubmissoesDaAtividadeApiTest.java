@@ -265,7 +265,7 @@ class SubmissoesDaAtividadeApiTest {
         mvc.perform(get(urlSubmissoes()).header("X-Professor", "Bruno"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.mensagem")
-                        .value("O professor só pode consultar submissões das turmas pelas quais é responsável."));
+                        .value("O professor só pode consultar dados das turmas pelas quais é responsável."));
         mvc.perform(get(urlSubmissoes() + "/" + id).header("X-Professor", "Bruno"))
                 .andExpect(status().isForbidden());
     }
