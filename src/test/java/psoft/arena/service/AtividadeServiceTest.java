@@ -205,6 +205,24 @@ class AtividadeServiceTest {
         assertEquals(false, resposta.aceitaSubmissoes());
     }
 
+    @Test
+    void listarDaTurmaRetornaAsAtividadesDaTurmaNaOrdemDoRepositorio() {
+        Atividade primeira = new Atividade(problema, turma, estrategia, llm, "Lab 1", "Descrição", prazo);
+        Atividade segunda = new Atividade(problema, turma, estrategia, llm, "Lab 2", "Descrição", prazo);
+        when(atividadeRepository.findByTurmaIdOrderByIdAsc(2L)).thenReturn(List.of(primeira, segunda));
+
+        List<Atividade> atividades = atividadeService.listarDaTurma(2L);
+
+        assertEquals(List.of(primeira, segunda), atividades);
+    }
+
+    @Test
+    void listarDaTurmaSemAtividadesRetornaListaVazia() {
+        when(atividadeRepository.findByTurmaIdOrderByIdAsc(3L)).thenReturn(List.of());
+
+        assertTrue(atividadeService.listarDaTurma(3L).isEmpty());
+    }
+
     // LLMs adicionais da atividade
 
     @Test
