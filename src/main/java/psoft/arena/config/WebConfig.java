@@ -16,6 +16,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(controleAcessoEstudante)
-                .addPathPatterns("/estudantes/*/atividades/**", "/estudantes/*/submissoes/**");
+                .addPathPatterns("/estudantes/*/atividades/**", "/estudantes/*/submissoes/**",
+                        "/estudantes/*/turmas/**");
     }
 }

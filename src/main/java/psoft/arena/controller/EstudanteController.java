@@ -17,11 +17,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import psoft.arena.dto.AtividadeEstudanteResponse;
 import psoft.arena.dto.DetalheSubmissaoResponse;
+import psoft.arena.dto.DesempenhoTurmaEstudanteResponse;
+import psoft.arena.dto.ResumoSubmissaoResponse;
 import psoft.arena.dto.EstudanteRequest;
 import psoft.arena.dto.EstudanteUpdateRequest;
-import psoft.arena.dto.ResumoSubmissaoResponse;
 import psoft.arena.model.Estudante;
 import psoft.arena.service.AtividadeService;
+import psoft.arena.service.DesempenhoService;
 import psoft.arena.service.EstudanteService;
 import psoft.arena.service.SubmissaoService;
 
@@ -33,12 +35,14 @@ public class EstudanteController {
     private final EstudanteService estudanteService;
     private final AtividadeService atividadeService;
     private final SubmissaoService submissaoService;
+    private final DesempenhoService desempenhoService;
 
     public EstudanteController(EstudanteService estudanteService, AtividadeService atividadeService,
-        SubmissaoService submissaoService) {
+        SubmissaoService submissaoService, DesempenhoService desempenhoService) {
         this.estudanteService = estudanteService;
         this.atividadeService = atividadeService;
         this.submissaoService = submissaoService;
+        this.desempenhoService = desempenhoService;
     }
 
     @PostMapping
@@ -89,4 +93,11 @@ public class EstudanteController {
     public DetalheSubmissaoResponse buscarSubmissao(@PathVariable String matricula, @PathVariable Long id) {
         return submissaoService.buscarDoEstudante(matricula, id);
     }
+
+    @GetMapping("/{matricula}/turmas/{turmaId}/desempenho")
+    @Operation(summary = "US16 - Estudante consulta o próprio desempenho em uma turma: situação em cada atividade e indicadores gerais")
+    public DesempenhoTurmaEstudanteResponse desempenhoNaTurma(@PathVariable String matricula,
+            @PathVariable Long turmaId) {
+        return desempenhoService.desempenhoDoEstudanteNaTurma(matricula, turmaId);
+    }    
 }
