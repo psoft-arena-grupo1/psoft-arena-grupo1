@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
@@ -23,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import psoft.arena.dto.AtividadeEstudanteResponse;
 import psoft.arena.dto.AtividadeRequest;
+import psoft.arena.dto.LlmAdicionalRequest;
 import psoft.arena.exception.AcessoNegadoException;
 import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
@@ -322,5 +324,131 @@ class AtividadeServiceTest {
                 new AtividadeRequest(1L, 2L, 3L, 4L, "Lab 1", "Descrição", prazo, List.of(5L, 5L)));
 
         assertEquals(1, atividade.getLlmsAdicionais().size());
+    }
+
+    // Configuração dos LLMs da atividade (US18)
+
+    private Atividade atividadeComLlmPadrao() {
+        return new Atividade(problema, turma, estrategia, llm, "Lab 1", "Descrição", prazo);
+    }
+
+    @Test
+    void adicionarLlmConfiguraOModeloComoAdicionalMantendoOPadrao() {
+        Atividade atividade = atividadeComLlmPadrao();
+        ModeloLlm adicional = new ModeloLlm("gpt-4o", "https://api.openai.com/v1", "chave2");
+        when(atividadeRepository.findById(7L)).thenReturn(Optional.of(atividade));
+        when(modeloLlmService.buscar(5L)).thenReturn(adicional);
+
+        Atividade resultado = atividadeService.adicionarLlm(7L, new LlmAdicionalRequest(5L));
+
+        assertSame(llm, resultado.getLlmPadrao());
+        assertEquals(List.of(adicional), resultado.getLlmsAdicionais());
+    }
+
+    @Test
+    void adicionarLlmQueJaEhOPadraoRejeita() {
+        Atividade atividade = atividadeComLlmPadrao();
+        when(atividadeRepository.findById(7L)).thenReturn(Optional.of(atividade));
+        when(modeloLlmService.buscar(4L)).thenReturn(llm);
+
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividadeService.adicionarLlm(7L, new LlmAdicionalRequest(4L)));
+
+        assertEquals("O modelo de LLM já está configurado nesta atividade.", erro.getMessage());
+        assertTrue(atividade.getLlmsAdicionais().isEmpty());
+    }
+
+    @Test
+    void adicionarLlmJaAdicionadoRejeita() {
+        Atividade atividade = atividadeComLlmPadrao();
+        ModeloLlm adicional = new ModeloLlm("gpt-4o", "https://api.openai.com/v1", "chave2");
+        atividade.configurarLlmAdicional(adicional);
+        when(atividadeRepository.findById(7L)).thenReturn(Optional.of(atividade));
+        when(modeloLlmService.buscar(5L)).thenReturn(adicional);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> atividadeService.adicionarLlm(7L, new LlmAdicionalRequest(5L)));
+
+        assertEquals(1, atividade.getLlmsAdicionais().size());
+    }
+
+    @Test
+    void adicionarLlmExigeOIdDoModelo() {
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividadeService.adicionarLlm(7L, new LlmAdicionalRequest(null)));
+
+        assertEquals("O modelo de LLM a ser adicionado é obrigatório.", erro.getMessage());
+        verifyNoInteractions(atividadeRepository, modeloLlmService);
+    }
+
+    @Test
+    void adicionarLlmExigeCorpo() {
+        assertThrows(IllegalArgumentException.class, () -> atividadeService.adicionarLlm(7L, null));
+
+        verifyNoInteractions(atividadeRepository, modeloLlmService);
+    }
+
+    @Test
+    void adicionarLlmEmAtividadeInexistenteLancaNaoEncontrado() {
+        when(atividadeRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> atividadeService.adicionarLlm(99L, new LlmAdicionalRequest(5L)));
+
+        verifyNoInteractions(modeloLlmService);
+    }
+
+    @Test
+    void adicionarLlmInexistenteLancaNaoEncontrado() {
+        when(atividadeRepository.findById(7L)).thenReturn(Optional.of(atividadeComLlmPadrao()));
+        when(modeloLlmService.buscar(99L)).thenThrow(new RecursoNaoEncontradoException("Modelo de LLM não encontrado."));
+
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> atividadeService.adicionarLlm(7L, new LlmAdicionalRequest(99L)));
+    }
+
+    @Test
+    void removerLlmTiraOAdicionalSemAlterarOPadrao() {
+        Atividade atividade = atividadeComLlmPadrao();
+        ModeloLlm adicional = new ModeloLlm("gpt-4o", "https://api.openai.com/v1", "chave2");
+        atividade.configurarLlmAdicional(adicional);
+        when(atividadeRepository.findById(7L)).thenReturn(Optional.of(atividade));
+        when(modeloLlmService.buscar(5L)).thenReturn(adicional);
+
+        atividadeService.removerLlm(7L, 5L);
+
+        assertTrue(atividade.getLlmsAdicionais().isEmpty());
+        assertSame(llm, atividade.getLlmPadrao());
+    }
+
+    @Test
+    void removerLlmPadraoRejeita() {
+        Atividade atividade = atividadeComLlmPadrao();
+        when(atividadeRepository.findById(7L)).thenReturn(Optional.of(atividade));
+        when(modeloLlmService.buscar(4L)).thenReturn(llm);
+
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividadeService.removerLlm(7L, 4L));
+
+        assertEquals("O LLM padrão não pode ser removido da atividade.", erro.getMessage());
+    }
+
+    @Test
+    void removerLlmNaoConfiguradoRejeita() {
+        Atividade atividade = atividadeComLlmPadrao();
+        ModeloLlm outro = new ModeloLlm("gpt-4o", "https://api.openai.com/v1", "chave2");
+        when(atividadeRepository.findById(7L)).thenReturn(Optional.of(atividade));
+        when(modeloLlmService.buscar(5L)).thenReturn(outro);
+
+        assertThrows(IllegalArgumentException.class, () -> atividadeService.removerLlm(7L, 5L));
+    }
+
+    @Test
+    void removerLlmEmAtividadeInexistenteLancaNaoEncontrado() {
+        when(atividadeRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(RecursoNaoEncontradoException.class, () -> atividadeService.removerLlm(99L, 5L));
+
+        verifyNoInteractions(modeloLlmService);
     }
 }
