@@ -189,4 +189,116 @@ class AtividadeTest {
         assertThrows(UnsupportedOperationException.class,
                 () -> atividade.getLlmsAdicionais().add(modeloComId("gpt-4o", 2L)));
     }
+
+    // Configuração dos LLMs adicionais (US18)
+
+    @Test
+    void configurarLlmAdicionalAcrescentaOModeloSemAlterarOPadrao() {
+        Atividade atividade = novaAtividade();
+        ModeloLlm adicional = modeloComId("gpt-4o", 2L);
+
+        atividade.configurarLlmAdicional(adicional);
+
+        assertSame(llm, atividade.getLlmPadrao());
+        assertEquals(List.of(adicional), atividade.getLlmsAdicionais());
+        assertEquals(List.of(llm, adicional), atividade.modelosDeAvaliacao());
+    }
+
+    @Test
+    void configurarLlmAdicionalAceitaVariosModelosDiferentes() {
+        Atividade atividade = novaAtividade();
+
+        atividade.configurarLlmAdicional(modeloComId("gpt-4o", 2L));
+        atividade.configurarLlmAdicional(modeloComId("claude", 3L));
+
+        assertEquals(2, atividade.getLlmsAdicionais().size());
+    }
+
+    @Test
+    void configurarLlmAdicionalRejeitaModeloNulo() {
+        Atividade atividade = novaAtividade();
+
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividade.configurarLlmAdicional(null));
+
+        assertEquals("O modelo de LLM é obrigatório.", erro.getMessage());
+    }
+
+    @Test
+    void configurarLlmAdicionalRejeitaOLlmPadrao() {
+        Atividade atividade = novaAtividade();
+
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividade.configurarLlmAdicional(llm));
+
+        assertEquals("O modelo de LLM já está configurado nesta atividade.", erro.getMessage());
+        assertTrue(atividade.getLlmsAdicionais().isEmpty());
+    }
+
+    @Test
+    void configurarLlmAdicionalRejeitaModeloJaAdicionado() {
+        Atividade atividade = novaAtividade();
+        atividade.configurarLlmAdicional(modeloComId("gpt-4o", 2L));
+
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividade.configurarLlmAdicional(modeloComId("gpt-4o", 2L)));
+
+        assertEquals("O modelo de LLM já está configurado nesta atividade.", erro.getMessage());
+        assertEquals(1, atividade.getLlmsAdicionais().size());
+    }
+
+    @Test
+    void removerLlmAdicionalTiraSomenteOModeloIndicado() {
+        Atividade atividade = novaAtividade();
+        ModeloLlm mantido = modeloComId("claude", 3L);
+        atividade.configurarLlmAdicional(modeloComId("gpt-4o", 2L));
+        atividade.configurarLlmAdicional(mantido);
+
+        atividade.removerLlmAdicional(modeloComId("gpt-4o", 2L));
+
+        assertEquals(List.of(mantido), atividade.getLlmsAdicionais());
+    }
+
+    @Test
+    void removerLlmAdicionalMantemOLlmPadraoComoAvaliador() {
+        Atividade atividade = novaAtividade();
+        atividade.configurarLlmAdicional(modeloComId("gpt-4o", 2L));
+
+        atividade.removerLlmAdicional(modeloComId("gpt-4o", 2L));
+
+        assertSame(llm, atividade.getLlmPadrao());
+        assertEquals(List.of(llm), atividade.modelosDeAvaliacao());
+    }
+
+    @Test
+    void removerLlmAdicionalRejeitaOLlmPadrao() {
+        Atividade atividade = novaAtividade();
+
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividade.removerLlmAdicional(llm));
+
+        assertEquals("O LLM padrão não pode ser removido da atividade.", erro.getMessage());
+        assertSame(llm, atividade.getLlmPadrao());
+    }
+
+    @Test
+    void removerLlmAdicionalRejeitaModeloNaoConfigurado() {
+        Atividade atividade = novaAtividade();
+
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> atividade.removerLlmAdicional(modeloComId("gpt-4o", 2L)));
+
+        assertEquals("O modelo de LLM não é um LLM adicional desta atividade.", erro.getMessage());
+    }
+
+    @Test
+    void modeloRemovidoPodeSerAdicionadoDeNovo() {
+        Atividade atividade = novaAtividade();
+        atividade.configurarLlmAdicional(modeloComId("gpt-4o", 2L));
+        atividade.removerLlmAdicional(modeloComId("gpt-4o", 2L));
+
+        atividade.configurarLlmAdicional(modeloComId("gpt-4o", 2L));
+
+        assertEquals(1, atividade.getLlmsAdicionais().size());
+    }
 }
