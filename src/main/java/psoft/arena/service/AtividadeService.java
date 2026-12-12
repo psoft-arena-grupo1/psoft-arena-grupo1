@@ -64,6 +64,11 @@ public class AtividadeService {
         return atividadeRepository.findAll();
     }
 
+ @Transactional(readOnly = true)
+    public List<Atividade> listarDaTurma(Long turmaId) {
+        return atividadeRepository.findByTurmaIdOrderByIdAsc(turmaId);
+    }
+
     @Transactional(readOnly = true)
     public List<AtividadeEstudanteResponse> listarDoEstudante(String matricula) {
         Estudante estudante = estudanteService.buscar(matricula);

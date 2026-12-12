@@ -24,6 +24,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import psoft.arena.dto.DesempenhoAtividadeResponse;
 import psoft.arena.dto.DesempenhoEstudanteResponse;
+import psoft.arena.dto.DesempenhoNaAtividadeResponse;
+import psoft.arena.dto.DesempenhoTurmaEstudanteResponse;
 import psoft.arena.dto.ResultadoAvaliacaoResponse;
 import psoft.arena.exception.AcessoNegadoException;
 import psoft.arena.exception.NaoAutenticadoException;
@@ -35,6 +37,7 @@ import psoft.arena.model.EstrategiaAvaliacao;
 import psoft.arena.model.Estudante;
 import psoft.arena.model.ModeloLlm;
 import psoft.arena.model.Problema;
+import psoft.arena.model.StatusAtividade;
 import psoft.arena.model.StatusAvaliacao;
 import psoft.arena.model.StatusSubmissao;
 import psoft.arena.model.Submissao;
@@ -55,6 +58,10 @@ class DesempenhoServiceTest {
     private AvaliacaoRepository avaliacaoRepository;
     @Mock
     private AtividadeService atividadeService;
+    @Mock
+    private EstudanteService estudanteService;
+    @Mock
+    private TurmaService turmaService;
     @InjectMocks
     private DesempenhoService desempenhoService;
 
@@ -408,6 +415,207 @@ class DesempenhoServiceTest {
         assertEquals(linhas.size(), agregado.qtdEstudantes());
         assertEquals(linhasComSubmissao, agregado.qtdComSubmissoes());
         assertEquals(linhasComNota, agregado.avaliacoesConcluidas());
+    }
+
+    // Desempenho do estudante em uma turma
+
+    private Atividade comId(Atividade alvo, long id) {
+        ReflectionTestUtils.setField(alvo, "id", id);
+        return alvo;
+    }
+
+    private Submissao submissaoEm(Atividade alvo, Estudante estudante, int versao, long id) {
+        Submissao submissao = new Submissao(estudante, alvo, CODIGO, versao);
+        ReflectionTestUtils.setField(submissao, "id", id);
+        return submissao;
+    }
+
+    private void mockarEstudanteETurma(Estudante estudante) {
+        ReflectionTestUtils.setField(turma, "id", 7L);
+        when(estudanteService.buscar(estudante.getMatricula())).thenReturn(estudante);
+        when(turmaService.buscar(7L)).thenReturn(turma);
+    }
+
+    @Test
+    void desempenhoDoEstudanteCalculaIndicadoresEListaAsAtividadesDaTurma() {
+        Atividade lab1 = comId(atividade, 1L);
+        Atividade lab2 = comId(novaAtividade(turma, "Lab 2"), 2L);
+        Submissao lab1v1 = submissaoEm(lab1, maria, 1, 10L);
+        Submissao lab1v2 = submissaoEm(lab1, maria, 2, 11L);
+        Submissao lab2v1 = submissaoEm(lab2, maria, 1, 12L);
+        lab2v1.encaminhar();
+        lab2v1.iniciarProcessamento();
+        lab2v1.concluir();
+        lab2.encerrar();
+        mockarEstudanteETurma(maria);
+        when(submissaoRepository.findByEstudanteMatriculaAndAtividadeTurmaId("123", 7L))
+                .thenReturn(List.of(lab1v1, lab1v2, lab2v1));
+        when(atividadeService.listarDaTurma(7L)).thenReturn(List.of(lab1, lab2));
+        when(avaliacaoRepository.findBySubmissaoId(11L))
+                .thenReturn(Optional.of(avaliacaoConcluida(lab1v2, "8.00")));
+        when(avaliacaoRepository.findBySubmissaoId(12L))
+                .thenReturn(Optional.of(avaliacaoConcluida(lab2v1, "9.01")));
+
+        DesempenhoTurmaEstudanteResponse resposta = desempenhoService.desempenhoDoEstudanteNaTurma("123", 7L);
+
+        assertEquals("123", resposta.matricula());
+        assertEquals(7L, resposta.turmaId());
+        assertEquals("POO", resposta.turmaNome());
+        assertEquals("P1", resposta.turmaCodigo());
+        assertEquals("2026.1", resposta.periodoLetivo());
+        assertEquals(2, resposta.quantidadeAtividades());
+        assertEquals(2, resposta.atividadesAvaliadas());
+        // (8.00 + 9.01) / 2 = 8.505 -> HALF_UP -> 8.51
+        assertEquals(new BigDecimal("8.51"), resposta.media());
+        assertEquals(new BigDecimal("9.01"), resposta.maiorNota());
+        assertEquals(new BigDecimal("8.00"), resposta.menorNota());
+        assertEquals(2, resposta.atividades().size());
+
+        DesempenhoNaAtividadeResponse primeira = resposta.atividades().get(0);
+        assertEquals(1L, primeira.atividadeId());
+        assertEquals("Lab 1", primeira.atividadeTitulo());
+        assertEquals(StatusAtividade.ABERTA, primeira.atividadeStatus());
+        assertEquals(2, primeira.quantidadeSubmissoes());
+        assertEquals(StatusSubmissao.SUBMETIDA, primeira.statusUltimaSubmissao());
+        assertEquals(new BigDecimal("8.00"), primeira.nota());
+
+        DesempenhoNaAtividadeResponse segunda = resposta.atividades().get(1);
+        assertEquals(2L, segunda.atividadeId());
+        assertEquals("Lab 2", segunda.atividadeTitulo());
+        assertEquals(StatusAtividade.CONCLUIDA, segunda.atividadeStatus());
+        assertEquals(1, segunda.quantidadeSubmissoes());
+        assertEquals(StatusSubmissao.CONCLUIDA, segunda.statusUltimaSubmissao());
+        assertEquals(new BigDecimal("9.01"), segunda.nota());
+        verify(avaliacaoRepository, never()).findBySubmissaoId(10L);
+    }
+
+    @Test
+    void avaliacaoEmProcessamentoOuFalhadaNaoGeraNotaNemEntraNosIndicadores() {
+        Atividade lab1 = comId(atividade, 1L);
+        Atividade lab2 = comId(novaAtividade(turma, "Lab 2"), 2L);
+        Submissao emProcessamento = submissaoEm(lab1, maria, 1, 20L);
+        Submissao falhada = submissaoEm(lab2, maria, 1, 21L);
+        mockarEstudanteETurma(maria);
+        when(submissaoRepository.findByEstudanteMatriculaAndAtividadeTurmaId("123", 7L))
+                .thenReturn(List.of(emProcessamento, falhada));
+        when(atividadeService.listarDaTurma(7L)).thenReturn(List.of(lab1, lab2));
+        when(avaliacaoRepository.findBySubmissaoId(20L)).thenReturn(Optional.of(new Avaliacao(emProcessamento)));
+        Avaliacao falha = new Avaliacao(falhada);
+        falha.falhar("O modelo respondeu com erro HTTP 500.");
+        when(avaliacaoRepository.findBySubmissaoId(21L)).thenReturn(Optional.of(falha));
+
+        DesempenhoTurmaEstudanteResponse resposta = desempenhoService.desempenhoDoEstudanteNaTurma("123", 7L);
+
+        assertEquals(2, resposta.quantidadeAtividades());
+        assertEquals(0, resposta.atividadesAvaliadas());
+        assertNull(resposta.media());
+        assertNull(resposta.maiorNota());
+        assertNull(resposta.menorNota());
+        assertEquals(2, resposta.atividades().size());
+        resposta.atividades().forEach(linha -> {
+            assertEquals(1, linha.quantidadeSubmissoes());
+            assertEquals(StatusSubmissao.SUBMETIDA, linha.statusUltimaSubmissao());
+            assertNull(linha.nota());
+        });
+    }
+
+    @Test
+    void atividadeSemSubmissaoApareceComZeroSubmissoesESemStatusNemNota() {
+        Atividade lab1 = comId(atividade, 1L);
+        mockarEstudanteETurma(maria);
+        when(submissaoRepository.findByEstudanteMatriculaAndAtividadeTurmaId("123", 7L)).thenReturn(List.of());
+        when(atividadeService.listarDaTurma(7L)).thenReturn(List.of(lab1));
+
+        DesempenhoTurmaEstudanteResponse resposta = desempenhoService.desempenhoDoEstudanteNaTurma("123", 7L);
+
+        assertEquals(1, resposta.quantidadeAtividades());
+        assertEquals(0, resposta.atividadesAvaliadas());
+        assertNull(resposta.media());
+        assertNull(resposta.maiorNota());
+        assertNull(resposta.menorNota());
+        DesempenhoNaAtividadeResponse linha = resposta.atividades().get(0);
+        assertEquals(1L, linha.atividadeId());
+        assertEquals(StatusAtividade.ABERTA, linha.atividadeStatus());
+        assertEquals(0, linha.quantidadeSubmissoes());
+        assertNull(linha.statusUltimaSubmissao());
+        assertNull(linha.nota());
+        verifyNoInteractions(avaliacaoRepository);
+    }
+
+    @Test
+    void statusENotaSaoDaUltimaVersaoMesmoQueUmaVersaoAnteriorTenhaSidoAvaliada() {
+        Atividade lab1 = comId(atividade, 1L);
+        Submissao primeira = submissaoEm(lab1, maria, 1, 30L);
+        Submissao segunda = submissaoEm(lab1, maria, 2, 31L);
+        segunda.encaminhar();
+        mockarEstudanteETurma(maria);
+        when(submissaoRepository.findByEstudanteMatriculaAndAtividadeTurmaId("123", 7L))
+                .thenReturn(List.of(segunda, primeira));
+        when(atividadeService.listarDaTurma(7L)).thenReturn(List.of(lab1));
+        when(avaliacaoRepository.findBySubmissaoId(31L)).thenReturn(Optional.of(new Avaliacao(segunda)));
+
+        DesempenhoTurmaEstudanteResponse resposta = desempenhoService.desempenhoDoEstudanteNaTurma("123", 7L);
+
+        DesempenhoNaAtividadeResponse linha = resposta.atividades().get(0);
+        assertEquals(2, linha.quantidadeSubmissoes());
+        assertEquals(StatusSubmissao.EM_FILA, linha.statusUltimaSubmissao());
+        assertNull(linha.nota());
+        assertEquals(0, resposta.atividadesAvaliadas());
+        assertNull(resposta.media());
+        verify(avaliacaoRepository, never()).findBySubmissaoId(30L);
+    }
+
+    @Test
+    void turmaSemAtividadesRetornaListaVaziaEIndicadoresNulos() {
+        mockarEstudanteETurma(maria);
+        when(submissaoRepository.findByEstudanteMatriculaAndAtividadeTurmaId("123", 7L)).thenReturn(List.of());
+        when(atividadeService.listarDaTurma(7L)).thenReturn(List.of());
+
+        DesempenhoTurmaEstudanteResponse resposta = desempenhoService.desempenhoDoEstudanteNaTurma("123", 7L);
+
+        assertEquals(0, resposta.quantidadeAtividades());
+        assertEquals(0, resposta.atividadesAvaliadas());
+        assertNull(resposta.media());
+        assertNull(resposta.maiorNota());
+        assertNull(resposta.menorNota());
+        assertEquals(0, resposta.atividades().size());
+        verifyNoInteractions(avaliacaoRepository);
+    }
+
+    @Test
+    void estudanteForaDaTurmaLanca403SemConsultarSubmissoes() {
+        Estudante ana = new Estudante("Ana", "999", "ana@email.com");
+        mockarEstudanteETurma(ana);
+
+        AcessoNegadoException erro = assertThrows(AcessoNegadoException.class,
+                () -> desempenhoService.desempenhoDoEstudanteNaTurma("999", 7L));
+
+        assertEquals("O estudante não participa desta turma.", erro.getMessage());
+        verifyNoInteractions(submissaoRepository, avaliacaoRepository, atividadeService);
+    }
+
+    @Test
+    void estudanteInexistenteLanca404SemConsultarTurma() {
+        when(estudanteService.buscar("999"))
+                .thenThrow(new RecursoNaoEncontradoException("Estudante não encontrado."));
+
+        RecursoNaoEncontradoException erro = assertThrows(RecursoNaoEncontradoException.class,
+                () -> desempenhoService.desempenhoDoEstudanteNaTurma("999", 7L));
+
+        assertEquals("Estudante não encontrado.", erro.getMessage());
+        verifyNoInteractions(turmaService, submissaoRepository, avaliacaoRepository, atividadeService);
+    }
+
+    @Test
+    void turmaInexistenteLanca404SemConsultarSubmissoes() {
+        when(estudanteService.buscar("123")).thenReturn(maria);
+        when(turmaService.buscar(99L)).thenThrow(new RecursoNaoEncontradoException("Turma não encontrada."));
+
+        RecursoNaoEncontradoException erro = assertThrows(RecursoNaoEncontradoException.class,
+                () -> desempenhoService.desempenhoDoEstudanteNaTurma("123", 99L));
+
+        assertEquals("Turma não encontrada.", erro.getMessage());
+        verifyNoInteractions(submissaoRepository, avaliacaoRepository, atividadeService);
     }
 
     private DesempenhoEstudanteResponse porMatricula(List<DesempenhoEstudanteResponse> respostas,

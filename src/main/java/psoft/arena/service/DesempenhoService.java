@@ -4,16 +4,21 @@ import static psoft.arena.service.Validacao.vazio;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import psoft.arena.dto.DesempenhoAtividadeResponse;
 import psoft.arena.dto.DesempenhoEstudanteResponse;
+import psoft.arena.dto.DesempenhoNaAtividadeResponse;
+import psoft.arena.dto.DesempenhoTurmaEstudanteResponse;
 import psoft.arena.dto.ResultadoAvaliacaoResponse;
 import psoft.arena.exception.AcessoNegadoException;
 import psoft.arena.exception.NaoAutenticadoException;
@@ -23,6 +28,7 @@ import psoft.arena.model.Avaliacao;
 import psoft.arena.model.Estudante;
 import psoft.arena.model.StatusAtividade;
 import psoft.arena.model.Submissao;
+import psoft.arena.model.Turma;
 import psoft.arena.repository.AvaliacaoRepository;
 import psoft.arena.repository.SubmissaoRepository;
 
@@ -33,12 +39,17 @@ public class DesempenhoService {
     private final SubmissaoRepository submissaoRepository;
     private final AvaliacaoRepository avaliacaoRepository;
     private final AtividadeService atividadeService;
+    private final EstudanteService estudanteService;
+    private final TurmaService turmaService;
 
     public DesempenhoService(SubmissaoRepository submissaoRepository, AvaliacaoRepository avaliacaoRepository,
-            AtividadeService atividadeService) {
+            AtividadeService atividadeService, EstudanteService estudanteService,
+                TurmaService turmaService) {
         this.submissaoRepository = submissaoRepository;
         this.avaliacaoRepository = avaliacaoRepository;
         this.atividadeService = atividadeService;
+        this.estudanteService = estudanteService;
+        this.turmaService = turmaService;
     }
 
     @Transactional(readOnly = true)
@@ -126,36 +137,61 @@ public class DesempenhoService {
      * Deriva os agregados a partir das linhas por estudante da turma.
      */
     private DesempenhoAtividadeResponse agregar(Long atividadeId, List<LinhaDesempenho> linhas) {
-        int qtdComSubmissoes = 0;
-        int avaliacoesConcluidas = 0;
-        BigDecimal soma = BigDecimal.ZERO;
-        BigDecimal maiorNota = null;
-        BigDecimal menorNota = null;
-        for (LinhaDesempenho linha : linhas) {
-            if (linha.submissao() != null) {
-                qtdComSubmissoes++;
-            }
-            BigDecimal nota = linha.nota();
-            if (nota == null) {
-                continue;
-            }
-            avaliacoesConcluidas++;
-            soma = soma.add(nota);
-            if (maiorNota == null || nota.compareTo(maiorNota) > 0) {
-                maiorNota = nota;
-            }
-            if (menorNota == null || nota.compareTo(menorNota) < 0) {
-                menorNota = nota;
-            }
+        int qtdComSubmissoes = (int) linhas.stream().filter(linha -> linha.submissao() != null).count();
+        Indicadores notas = indicadores(
+                linhas.stream().map(LinhaDesempenho::nota).filter(Objects::nonNull).toList());
+        return new DesempenhoAtividadeResponse(atividadeId, linhas.size(), qtdComSubmissoes, notas.quantidade(),
+                notas.media(), notas.maiorNota(), notas.menorNota());
+    }
+
+    private Indicadores indicadores(List<BigDecimal> notas) {
+        if (notas.isEmpty()) {
+            return new Indicadores(0, null, null, null);
         }
-        BigDecimal media = avaliacoesConcluidas == 0 ? null
-                : soma.divide(BigDecimal.valueOf(avaliacoesConcluidas), 2, RoundingMode.HALF_UP);
-        maiorNota = maiorNota == null ? null : maiorNota.setScale(2, RoundingMode.HALF_UP);
-        menorNota = menorNota == null ? null : menorNota.setScale(2, RoundingMode.HALF_UP);
-        return new DesempenhoAtividadeResponse(atividadeId, linhas.size(), qtdComSubmissoes, avaliacoesConcluidas,
-                media, maiorNota, menorNota);
+        BigDecimal soma = notas.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new Indicadores(notas.size(),
+                soma.divide(BigDecimal.valueOf(notas.size()), 2, RoundingMode.HALF_UP),
+                Collections.max(notas).setScale(2, RoundingMode.HALF_UP),
+                Collections.min(notas).setScale(2, RoundingMode.HALF_UP));
+    }
+
+    @Transactional(readOnly = true)
+    public DesempenhoTurmaEstudanteResponse desempenhoDoEstudanteNaTurma(String matricula, Long turmaId) {
+        Estudante estudante = estudanteService.buscar(matricula);
+        Turma turma = turmaService.buscar(turmaId);
+        if (!turma.possuiEstudante(estudante.getMatricula())) {
+            throw new AcessoNegadoException("O estudante não participa desta turma.");
+        }
+        Map<Long, List<Submissao>> submissoesPorAtividade = submissaoRepository
+                .findByEstudanteMatriculaAndAtividadeTurmaId(estudante.getMatricula(), turmaId).stream()
+                .collect(Collectors.groupingBy(submissao -> submissao.getAtividade().getId()));
+        List<DesempenhoNaAtividadeResponse> atividades = atividadeService.listarDaTurma(turmaId).stream()
+                .map(atividade -> situacaoNaAtividade(atividade,
+                        submissoesPorAtividade.getOrDefault(atividade.getId(), List.of())))
+                .toList();
+        List<BigDecimal> notas = atividades.stream().map(DesempenhoNaAtividadeResponse::nota)
+                .filter(Objects::nonNull).toList();
+        Indicadores indicadores = indicadores(notas);
+        return new DesempenhoTurmaEstudanteResponse(estudante.getMatricula(), turma.getId(), turma.getNome(),
+                turma.getCodigo(), turma.getPeriodoLetivo(), atividades.size(), indicadores.quantidade(),
+                indicadores.media(), indicadores.maiorNota(), indicadores.menorNota(), atividades);
+    }
+
+    private DesempenhoNaAtividadeResponse situacaoNaAtividade(Atividade atividade, List<Submissao> submissoes) {
+        Submissao ultima = submissoes.stream().max(Comparator.comparingInt(Submissao::getVersao)).orElse(null);
+        if (ultima == null) {
+            return new DesempenhoNaAtividadeResponse(atividade.getId(), atividade.getTitulo(),
+                    atividade.getStatus(), 0, null, null);
+        }
+        Avaliacao avaliacao = avaliacaoRepository.findBySubmissaoId(ultima.getId()).orElse(null);
+        boolean disponivel = avaliacao != null && avaliacao.resultadoDisponivel();
+        return new DesempenhoNaAtividadeResponse(atividade.getId(), atividade.getTitulo(), atividade.getStatus(),
+                submissoes.size(), ultima.getStatus(), disponivel ? avaliacao.getNota() : null);
     }
 
     private record LinhaDesempenho(Estudante estudante, Submissao submissao, BigDecimal nota, Avaliacao avaliacao) {
+    }
+
+    private record Indicadores(int quantidade, BigDecimal media, BigDecimal maiorNota, BigDecimal menorNota) {
     }
 }
