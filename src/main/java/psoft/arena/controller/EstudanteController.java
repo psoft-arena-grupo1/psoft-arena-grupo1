@@ -18,6 +18,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import psoft.arena.dto.AtividadeEstudanteResponse;
 import psoft.arena.dto.DetalheSubmissaoResponse;
 import psoft.arena.dto.DesempenhoTurmaEstudanteResponse;
+import psoft.arena.dto.RankingAtividadeResponse;
+import psoft.arena.dto.RankingTurmaResponse;
 import psoft.arena.dto.ResumoSubmissaoResponse;
 import psoft.arena.dto.EstudanteRequest;
 import psoft.arena.dto.EstudanteUpdateRequest;
@@ -25,6 +27,7 @@ import psoft.arena.model.Estudante;
 import psoft.arena.service.AtividadeService;
 import psoft.arena.service.DesempenhoService;
 import psoft.arena.service.EstudanteService;
+import psoft.arena.service.RankingService;
 import psoft.arena.service.SubmissaoService;
 
 @RestController
@@ -36,13 +39,15 @@ public class EstudanteController {
     private final AtividadeService atividadeService;
     private final SubmissaoService submissaoService;
     private final DesempenhoService desempenhoService;
+    private final RankingService rankingService;
 
     public EstudanteController(EstudanteService estudanteService, AtividadeService atividadeService,
-        SubmissaoService submissaoService, DesempenhoService desempenhoService) {
+        SubmissaoService submissaoService, DesempenhoService desempenhoService, RankingService rankingService) {
         this.estudanteService = estudanteService;
         this.atividadeService = atividadeService;
         this.submissaoService = submissaoService;
         this.desempenhoService = desempenhoService;
+        this.rankingService = rankingService;
     }
 
     @PostMapping
@@ -99,5 +104,18 @@ public class EstudanteController {
     public DesempenhoTurmaEstudanteResponse desempenhoNaTurma(@PathVariable String matricula,
             @PathVariable Long turmaId) {
         return desempenhoService.desempenhoDoEstudanteNaTurma(matricula, turmaId);
-    }    
+    }
+
+    @GetMapping("/{matricula}/atividades/{atividadeId}/ranking")
+    @Operation(summary = "US17 - Estudante consulta o ranking de uma atividade da turma da qual participa")
+    public RankingAtividadeResponse rankingDaAtividade(@PathVariable String matricula,
+            @PathVariable Long atividadeId) {
+        return rankingService.rankingDaAtividadeDoEstudante(matricula, atividadeId);
+    }
+
+    @GetMapping("/{matricula}/turmas/{turmaId}/ranking")
+    @Operation(summary = "US17 - Estudante consulta o ranking de uma turma da qual participa")
+    public RankingTurmaResponse rankingDaTurma(@PathVariable String matricula, @PathVariable Long turmaId) {
+        return rankingService.rankingDaTurmaDoEstudante(matricula, turmaId);
+    }
 }
