@@ -161,4 +161,45 @@ class FeedbackAvaliacaoServiceTest {
         assertThrows(AcessoNegadoException.class, () -> feedbackService.listarDaTurma(turma.getId(), "Carlos"));
         assertThrows(AcessoNegadoException.class, () -> feedbackService.listarDaAtividade(atividade.getId(), "Carlos"));
     }
+
+    @Test
+    void aposReprocessamentoVinculaFeedbackAAvaliacaoMaisRecenteConcluida() {
+        Avaliacao tentativaFalha = new Avaliacao(submissao);
+        tentativaFalha.falhar("timeout");
+        avaliacaoRepository.save(tentativaFalha);
+
+        Avaliacao tentativaConcluida = concluirAvaliacao(submissao, "9.5");
+
+        FeedbackAvaliacaoResponse resposta = feedbackService.enviar("123", submissao.getId(),
+                new FeedbackAvaliacaoRequest(true, "Ótima avaliação após reprocessamento."));
+
+        assertEquals(tentativaConcluida.getId(), resposta.avaliacaoId());
+        assertEquals(new BigDecimal("9.5"), resposta.notaAvaliacao());
+    }
+
+    @Test
+    void multiplasVersoesPreservamFeedbacksNoHistoricoConsolidado() {
+        Avaliacao avaliacaoV1 = concluirAvaliacao(submissao, "6.0");
+        Submissao submissaoV2 = submissaoService.submeter(atividade.getId(), new SubmissaoRequest("123", CODIGO));
+        Avaliacao avaliacaoV2 = concluirAvaliacao(submissaoV2, "9.0");
+
+        feedbackService.enviar("123", submissao.getId(), new FeedbackAvaliacaoRequest(false, "Feedback v1"));
+        feedbackService.enviar("123", submissaoV2.getId(), new FeedbackAvaliacaoRequest(true, "Feedback v2"));
+
+        List<FeedbackAvaliacaoResponse> historico = feedbackService.listarDoEstudante("123");
+
+        assertEquals(2, historico.size());
+        assertEquals(1, historico.get(0).versao());
+        assertEquals(avaliacaoV1.getId(), historico.get(0).avaliacaoId());
+        assertEquals(2, historico.get(1).versao());
+        assertEquals(avaliacaoV2.getId(), historico.get(1).avaliacaoId());
+    }
+
+    @Test
+    void consultasSemFeedbacksRetornamListaVazia() {
+        assertTrue(feedbackService.listarDaSubmissaoDoEstudante("123", submissao.getId()).isEmpty());
+        assertTrue(feedbackService.listarDoEstudante("123").isEmpty());
+        assertTrue(feedbackService.listarDaTurma(turma.getId(), "Ana").isEmpty());
+        assertTrue(feedbackService.listarDaAtividade(atividade.getId(), "Ana").isEmpty());
+    }
 }

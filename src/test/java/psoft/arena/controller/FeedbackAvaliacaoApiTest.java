@@ -2,8 +2,10 @@ package psoft.arena.controller;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -117,7 +119,11 @@ class FeedbackAvaliacaoApiTest {
                 .andExpect(jsonPath("$.notaAvaliacao").value(8.5))
                 .andExpect(jsonPath("$.concorda").value(true))
                 .andExpect(jsonPath("$.comentario").value("Avaliação bem fundamentada."))
-                .andExpect(jsonPath("$.dataHora").isNotEmpty());
+                .andExpect(jsonPath("$.dataHora").isNotEmpty())
+                .andExpect(jsonPath("$.chaveApi").doesNotExist())
+                .andExpect(jsonPath("$.motivoFalha").doesNotExist())
+                .andExpect(jsonPath("$.resultados").doesNotExist())
+                .andExpect(content().string(not(containsString("segredo-123"))));
 
         mvc.perform(get(urlFeedbacksSubmissao("123", submissaoId)).header("X-Matricula", "123"))
                 .andExpect(status().isOk())
@@ -214,6 +220,12 @@ class FeedbackAvaliacaoApiTest {
         mvc.perform(get("/estudantes/123/feedbacks").header("X-Matricula", "456"))
                 .andExpect(status().isForbidden());
 
+        mvc.perform(get(urlFeedbacksSubmissao("123", submissaoId)))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(get(urlFeedbacksSubmissao("123", submissaoId)).header("X-Matricula", "456"))
+                .andExpect(status().isForbidden());
+
         mvc.perform(json(post(urlFeedbacksSubmissao("456", submissaoId)),
                 "{\"concorda\":false,\"comentario\":\"Submissão de outro estudante\"}")
                 .header("X-Matricula", "456"))
@@ -265,5 +277,67 @@ class FeedbackAvaliacaoApiTest {
 
         mvc.perform(get("/atividades/999999/feedbacks"))
                 .andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/turmas/999999/feedbacks").header("X-Professor", "Ana"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(get("/atividades/999999/feedbacks").header("X-Professor", "Ana"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void historicoVazioRetornaListaVaziaNosEndpointsDeConsulta() throws Exception {
+        Integer submissaoId = submeter(atividadeId, "123");
+
+        mvc.perform(get(urlFeedbacksSubmissao("123", submissaoId)).header("X-Matricula", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+
+        mvc.perform(get("/estudantes/123/feedbacks").header("X-Matricula", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+
+        mvc.perform(get("/turmas/" + turmaId + "/feedbacks").header("X-Professor", "Ana"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+
+        mvc.perform(get("/atividades/" + atividadeId + "/feedbacks").header("X-Professor", "Ana"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void feedbackAposReprocessamentoEMultiplasVersoesVinculaAvaliacaoCorreta() throws Exception {
+        Integer submissaoV1 = submeter(atividadeId, "123");
+        Submissao s1 = submissaoRepository.findById(submissaoV1.longValue()).orElseThrow();
+        Avaliacao falha = new Avaliacao(s1);
+        falha.falhar("timeout");
+        avaliacaoRepository.save(falha);
+        Avaliacao concluidaV1 = concluirAvaliacao(submissaoV1, "7.0");
+
+        Integer submissaoV2 = submeter(atividadeId, "123");
+        Avaliacao concluidaV2 = concluirAvaliacao(submissaoV2, "9.5");
+
+        mvc.perform(json(post(urlFeedbacksSubmissao("123", submissaoV1)),
+                "{\"concorda\":false,\"comentario\":\"Feedback v1\"}")
+                .header("X-Matricula", "123"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.avaliacaoId").value(concluidaV1.getId()))
+                .andExpect(jsonPath("$.versao").value(1));
+
+        mvc.perform(json(post(urlFeedbacksSubmissao("123", submissaoV2)),
+                "{\"concorda\":true,\"comentario\":\"Feedback v2\"}")
+                .header("X-Matricula", "123"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.avaliacaoId").value(concluidaV2.getId()))
+                .andExpect(jsonPath("$.versao").value(2));
+
+        mvc.perform(get("/estudantes/123/feedbacks").header("X-Matricula", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].versao").value(1))
+                .andExpect(jsonPath("$[0].avaliacaoId").value(concluidaV1.getId()))
+                .andExpect(jsonPath("$[1].versao").value(2))
+                .andExpect(jsonPath("$[1].avaliacaoId").value(concluidaV2.getId()));
     }
 }
