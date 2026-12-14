@@ -36,11 +36,18 @@ public class ModeloLlm {
     }
 
     public void atualizar(String nome, String urlApi, String chaveApi) {
+        validarNome(nome);
         validarUrl(urlApi);
         this.nome = nome;
         this.urlApi = urlApi;
         if (chaveApi != null && !chaveApi.isBlank()) {
             this.chaveApi = chaveApi;
+        }
+    }
+
+    private static void validarNome(String nome) {
+        if (nome == null || nome.isBlank()) {
+            throw new IllegalArgumentException("O nome do modelo de LLM é obrigatório.");
         }
     }
 
