@@ -310,6 +310,8 @@ class AtividadeTest {
         atividade.encerrar();
 
         assertThrows(IllegalArgumentException.class,
+                () -> atividade.adicionarLlm(modeloComId("claude-3", 3L)));
+        assertThrows(IllegalArgumentException.class,
                 () -> atividade.configurarLlmAdicional(modeloComId("claude-3", 3L)));
         assertThrows(IllegalArgumentException.class, () -> atividade.removerLlmAdicional(adicional));
     }

@@ -108,6 +108,7 @@ public class Atividade {
     }
 
     public void adicionarLlm(ModeloLlm llm) {
+        exigirAbertaParaConfigurarLlms();
         if (llm == null || usaModelo(llm)) {
             return;
         }
@@ -122,7 +123,7 @@ public class Atividade {
         if (usaModelo(llm)) {
             throw new IllegalArgumentException("O modelo de LLM já está configurado nesta atividade.");
         }
-        adicionarLlm(llm);
+        llmsAdicionais.add(llm);
     }
 
     public void removerLlmAdicional(ModeloLlm llm) {
