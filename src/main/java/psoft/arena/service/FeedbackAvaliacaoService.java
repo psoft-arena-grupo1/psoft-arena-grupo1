@@ -48,8 +48,7 @@ public class FeedbackAvaliacaoService {
         if (req == null) {
             throw new IllegalArgumentException("Os dados do feedback são obrigatórios.");
         }
-        Estudante estudante = estudanteService.buscar(matricula);
-        Submissao submissao = buscarSubmissaoDoEstudante(estudante, submissaoId);
+        Submissao submissao = buscarSubmissaoDoEstudante(matricula, submissaoId);
         Avaliacao avaliacao = avaliacaoRepository.findBySubmissaoId(submissao.getId())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Só é possível enviar feedback após a avaliação ser concluída."));
@@ -59,8 +58,7 @@ public class FeedbackAvaliacaoService {
 
     @Transactional(readOnly = true)
     public List<FeedbackAvaliacaoResponse> listarDaSubmissaoDoEstudante(String matricula, Long submissaoId) {
-        Estudante estudante = estudanteService.buscar(matricula);
-        Submissao submissao = buscarSubmissaoDoEstudante(estudante, submissaoId);
+        Submissao submissao = buscarSubmissaoDoEstudante(matricula, submissaoId);
         return mapear(feedbackRepository.findByAvaliacaoSubmissaoIdOrderByDataHoraAscIdAsc(submissao.getId()));
     }
 
@@ -88,7 +86,8 @@ public class FeedbackAvaliacaoService {
                 feedbackRepository.findByAvaliacaoSubmissaoAtividadeIdOrderByDataHoraAscIdAsc(atividade.getId()));
     }
 
-    private Submissao buscarSubmissaoDoEstudante(Estudante estudante, Long submissaoId) {
+    private Submissao buscarSubmissaoDoEstudante(String matricula, Long submissaoId) {
+        Estudante estudante = estudanteService.buscar(matricula);
         return submissaoRepository.findByIdAndEstudanteMatricula(submissaoId, estudante.getMatricula())
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Submissão não encontrada."));
     }
