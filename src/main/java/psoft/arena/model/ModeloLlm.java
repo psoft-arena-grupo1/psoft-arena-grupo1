@@ -29,12 +29,25 @@ public class ModeloLlm {
     }
 
     public ModeloLlm(String nome, String urlApi, String chaveApi) {
-        if (!urlApi.startsWith("https://")) {
-            throw new IllegalArgumentException("A URL da API do LLM deve usar HTTPS.");
-        }
+        validarUrl(urlApi);
         this.nome = nome;
         this.urlApi = urlApi;
         this.chaveApi = chaveApi;
+    }
+
+    public void atualizar(String nome, String urlApi, String chaveApi) {
+        validarUrl(urlApi);
+        this.nome = nome;
+        this.urlApi = urlApi;
+        if (chaveApi != null && !chaveApi.isBlank()) {
+            this.chaveApi = chaveApi;
+        }
+    }
+
+    private static void validarUrl(String urlApi) {
+        if (urlApi == null || !urlApi.startsWith("https://")) {
+            throw new IllegalArgumentException("A URL da API do LLM deve usar HTTPS.");
+        }
     }
 
     public Long getId() {

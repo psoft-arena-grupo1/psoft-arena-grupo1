@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import psoft.arena.dto.AtividadeEstudanteResponse;
 import psoft.arena.dto.AtividadeRequest;
+import psoft.arena.dto.LlmAdicionalRequest;
 import psoft.arena.exception.AcessoNegadoException;
 import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
@@ -91,6 +92,20 @@ public class AtividadeService {
         Atividade atividade = buscar(id);
         atividade.encerrar();
         return atividade;
+    }
+
+    public Atividade adicionarLlm(Long id, LlmAdicionalRequest dados) {
+        if (dados == null || dados.llmId() == null) {
+            throw new IllegalArgumentException("O modelo de LLM a ser adicionado é obrigatório.");
+        }
+        Atividade atividade = buscar(id);
+        atividade.configurarLlmAdicional(modeloLlmService.buscar(dados.llmId()));
+        return atividade;
+    }
+
+    public void removerLlm(Long id, Long llmId) {
+        Atividade atividade = buscar(id);
+        atividade.removerLlmAdicional(modeloLlmService.buscar(llmId));
     }
 
     private void validarCampos(AtividadeRequest dados) {
