@@ -59,4 +59,16 @@ class ModeloLlmTest {
     void construirComUrlNulaRejeita() {
         assertThrows(IllegalArgumentException.class, () -> new ModeloLlm("grok-3", null, "chave"));
     }
+
+    @Test
+    void atualizarComNomeNuloOuEmBrancoRejeitaENaoAlteraNada() {
+        assertThrows(IllegalArgumentException.class,
+                () -> modelo.atualizar(null, "https://api.x.ai/v2", "chave-nova"));
+        assertThrows(IllegalArgumentException.class,
+                () -> modelo.atualizar("   ", "https://api.x.ai/v2", "chave-nova"));
+
+        assertEquals("grok-3", modelo.getNome());
+        assertEquals("https://api.x.ai/v1", modelo.getUrlApi());
+        assertEquals("chave-original", modelo.getChaveApi());
+    }
 }
