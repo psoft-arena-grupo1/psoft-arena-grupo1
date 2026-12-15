@@ -14,7 +14,6 @@ import psoft.arena.dto.DetalheSubmissaoResponse;
 import psoft.arena.dto.ResumoSubmissaoResponse;
 import psoft.arena.dto.SubmissaoRequest;
 import psoft.arena.exception.AcessoNegadoException;
-import psoft.arena.exception.NaoAutenticadoException;
 import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.Avaliacao;
@@ -99,14 +98,8 @@ public class SubmissaoService {
     }
 
     private void verificarProfessorDaAtividade(Long atividadeId, String professor) {
-        if (vazio(professor)) {
-            throw new NaoAutenticadoException("Identifique o professor pelo cabeçalho X-Professor.");
-        }
-        Atividade atividade = atividadeService.buscar(atividadeId);
-        if (!atividade.getTurma().ehResponsavel(professor)) {
-            throw new AcessoNegadoException(
-                    "O professor só pode consultar dados das turmas pelas quais é responsável.");
-        }
+        AutorizacaoProfessor.exigirIdentificado(professor);
+        AutorizacaoProfessor.exigirResponsavel(atividadeService.buscar(atividadeId).getTurma(), professor);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -125,8 +118,10 @@ public class SubmissaoService {
         publicarMudanca(submissao.concluir());
     }
 
-    public AcompanhamentoSubmissaoResponse reprocessar(Long id) {
+    public AcompanhamentoSubmissaoResponse reprocessar(Long id, String professor) {
+        AutorizacaoProfessor.exigirIdentificado(professor);
         Submissao submissao = buscar(id);
+        AutorizacaoProfessor.exigirResponsavel(submissao.getAtividade().getTurma(), professor);
         publicarMudanca(submissao.reprocessar());
         eventos.publishEvent(new SubmissaoReprocessadaEvent(submissao.getId()));
         return AcompanhamentoSubmissaoResponse.de(submissao);

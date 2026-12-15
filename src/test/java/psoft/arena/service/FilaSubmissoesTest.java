@@ -171,7 +171,7 @@ class FilaSubmissoesTest {
         Long id = submissaoService.submeter(atividadeId, new SubmissaoRequest(matricula, CODIGO)).getId();
         assertEquals(StatusSubmissao.FALHA, aguardar(id, StatusSubmissao.FALHA));
 
-        submissaoService.reprocessar(id);
+        submissaoService.reprocessar(id, "Prof. Silva");
 
         assertEquals(StatusSubmissao.CONCLUIDA, aguardar(id, StatusSubmissao.CONCLUIDA));
         assertEquals(List.of(StatusSubmissao.SUBMETIDA, StatusSubmissao.EM_FILA, StatusSubmissao.PROCESSANDO,

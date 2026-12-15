@@ -315,4 +315,15 @@ class AtividadeTest {
                 () -> atividade.configurarLlmAdicional(modeloComId("claude-3", 3L)));
         assertThrows(IllegalArgumentException.class, () -> atividade.removerLlmAdicional(adicional));
     }
+
+    @Test
+    void prazoEncerradoSoDepoisDoPrazo() {
+        Atividade atividade = novaAtividade();
+        assertFalse(atividade.prazoEncerrado());
+
+        ReflectionTestUtils.setField(atividade, "prazo", LocalDateTime.now().minusMinutes(1));
+
+        assertTrue(atividade.prazoEncerrado());
+        assertTrue(atividade.aceitaSubmissoes());
+    }
 }

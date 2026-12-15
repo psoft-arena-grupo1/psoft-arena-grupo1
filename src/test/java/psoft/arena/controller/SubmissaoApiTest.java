@@ -18,9 +18,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.jayway.jsonpath.JsonPath;
+
+import psoft.arena.model.Atividade;
+import psoft.arena.repository.AtividadeRepository;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -31,6 +35,8 @@ class SubmissaoApiTest {
 
     @Autowired
     private MockMvc mvc;
+    @Autowired
+    private AtividadeRepository atividadeRepository;
 
     private Integer turmaId;
     private Integer atividadeId;
@@ -355,5 +361,21 @@ class SubmissaoApiTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/estudantes/123/submissoes/" + id))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void submissaoDepoisDoPrazoRetorna400EAtividadeDeixaDeAceitarSubmissoes() throws Exception {
+        Atividade atividade = atividadeRepository.findById(atividadeId.longValue()).orElseThrow();
+        ReflectionTestUtils.setField(atividade, "prazo", java.time.LocalDateTime.now().minusMinutes(1));
+        atividadeRepository.saveAndFlush(atividade);
+
+        mvc.perform(json(post("/atividades/" + atividadeId + "/submissoes"), corpo("123", CODIGO))
+                .header("X-Matricula", "123"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensagem").value("O prazo para submissão desta atividade já foi encerrado."));
+        mvc.perform(get("/estudantes/123/atividades/" + atividadeId).header("X-Matricula", "123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ABERTA"))
+                .andExpect(jsonPath("$.aceitaSubmissoes").value(false));
     }
 }

@@ -185,6 +185,11 @@ public class Atividade {
         return status == StatusAtividade.ABERTA;
     }
 
+    /** Indica se o prazo para submissão já passou, mesmo que a atividade ainda não tenha sido encerrada. */
+    public boolean prazoEncerrado() {
+        return LocalDateTime.now().isAfter(prazo);
+    }
+
     public boolean visivelPara(Estudante estudante) {
         return turma.possuiEstudante(estudante.getMatricula());
     }

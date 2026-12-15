@@ -1,7 +1,5 @@
 package psoft.arena.service;
 
-import static psoft.arena.service.Validacao.vazio;
-
 import java.util.List;
 
 import org.springframework.stereotype.Service;
@@ -9,8 +7,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import psoft.arena.dto.FeedbackAvaliacaoRequest;
 import psoft.arena.dto.FeedbackAvaliacaoResponse;
-import psoft.arena.exception.AcessoNegadoException;
-import psoft.arena.exception.NaoAutenticadoException;
 import psoft.arena.exception.RecursoNaoEncontradoException;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.Avaliacao;
@@ -71,17 +67,17 @@ public class FeedbackAvaliacaoService {
 
     @Transactional(readOnly = true)
     public List<FeedbackAvaliacaoResponse> listarDaTurma(Long turmaId, String professor) {
-        exigirProfessorInformado(professor);
+        AutorizacaoProfessor.exigirIdentificado(professor);
         Turma turma = turmaService.buscar(turmaId);
-        exigirProfessorResponsavel(turma, professor);
+        AutorizacaoProfessor.exigirResponsavel(turma, professor);
         return mapear(feedbackRepository.findByAvaliacaoSubmissaoAtividadeTurmaIdOrderByDataHoraAscIdAsc(turma.getId()));
     }
 
     @Transactional(readOnly = true)
     public List<FeedbackAvaliacaoResponse> listarDaAtividade(Long atividadeId, String professor) {
-        exigirProfessorInformado(professor);
+        AutorizacaoProfessor.exigirIdentificado(professor);
         Atividade atividade = atividadeService.buscar(atividadeId);
-        exigirProfessorResponsavel(atividade.getTurma(), professor);
+        AutorizacaoProfessor.exigirResponsavel(atividade.getTurma(), professor);
         return mapear(
                 feedbackRepository.findByAvaliacaoSubmissaoAtividadeIdOrderByDataHoraAscIdAsc(atividade.getId()));
     }
@@ -90,19 +86,6 @@ public class FeedbackAvaliacaoService {
         Estudante estudante = estudanteService.buscar(matricula);
         return submissaoRepository.findByIdAndEstudanteMatricula(submissaoId, estudante.getMatricula())
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Submissão não encontrada."));
-    }
-
-    private void exigirProfessorInformado(String professor) {
-        if (vazio(professor)) {
-            throw new NaoAutenticadoException("Identifique o professor pelo cabeçalho X-Professor.");
-        }
-    }
-
-    private void exigirProfessorResponsavel(Turma turma, String professor) {
-        if (!turma.ehResponsavel(professor)) {
-            throw new AcessoNegadoException(
-                    "O professor só pode consultar feedbacks das turmas pelas quais é responsável.");
-        }
     }
 
     private static List<FeedbackAvaliacaoResponse> mapear(List<FeedbackAvaliacao> feedbacks) {
