@@ -22,6 +22,6 @@ public record AtividadeEstudanteResponse(Long id, String titulo, String turma, S
                 atividade.getEstrategia().getNome(),
                 atividade.getPrazo(),
                 atividade.getStatus(),
-                atividade.aceitaSubmissoes());
+                atividade.aceitaSubmissoes() && !atividade.prazoEncerrado());
     }
 }

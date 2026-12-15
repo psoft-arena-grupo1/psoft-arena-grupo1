@@ -62,6 +62,9 @@ public class Submissao {
         if (!atividade.aceitaSubmissoes()) {
             throw new IllegalArgumentException("Atividades concluídas não aceitam novas submissões.");
         }
+        if (atividade.prazoEncerrado()) {
+            throw new IllegalArgumentException("O prazo para submissão desta atividade já foi encerrado.");
+        }
         if (codigoFonte == null || codigoFonte.isBlank()) {
             throw new IllegalArgumentException("O código-fonte da solução é obrigatório.");
         }

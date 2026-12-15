@@ -345,4 +345,15 @@ class SubmissaoTest {
         assertSame(v1, Submissao.ultimaVersao(List.of(v1)).orElseThrow());
         assertTrue(Submissao.ultimaVersao(List.of()).isEmpty());
     }
+
+    @Test
+    void naoAceitaSubmissaoDepoisDoPrazoMesmoComAtividadeAberta() {
+        org.springframework.test.util.ReflectionTestUtils.setField(atividade, "prazo",
+                LocalDateTime.now().minusMinutes(1));
+
+        IllegalArgumentException erro = assertThrows(IllegalArgumentException.class,
+                () -> new Submissao(estudante, atividade, CODIGO, 1));
+
+        assertEquals("O prazo para submissão desta atividade já foi encerrado.", erro.getMessage());
+    }
 }
