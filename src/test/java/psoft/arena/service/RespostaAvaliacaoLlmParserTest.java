@@ -95,4 +95,86 @@ class RespostaAvaliacaoLlmParserTest {
     void rejeitaTextoSemJson() {
         assertThrows(IllegalArgumentException.class, () -> parser.parse("Não sei responder essa avaliação."));
     }
+
+    private String erro(String conteudo) {
+        return assertThrows(IllegalArgumentException.class, () -> parser.parse(conteudo)).getMessage();
+    }
+
+    @Test
+    void rejeitaRespostaVaziaOuNula() {
+        assertEquals("A resposta do modelo de LLM está vazia.", erro("   "));
+        assertEquals("A resposta do modelo de LLM está vazia.", erro(null));
+    }
+
+    @Test
+    void rejeitaChavesForaDeOrdem() {
+        assertEquals("A resposta do modelo de LLM não contém um objeto JSON válido.", erro("} texto {"));
+    }
+
+    @Test
+    void rejeitaJsonMalformado() {
+        assertEquals("A resposta do modelo de LLM não pôde ser interpretada como JSON.",
+                erro("{nota: 8, evidencias: [e]}"));
+    }
+
+    @Test
+    void rejeitaNotaComoTexto() {
+        assertEquals("O campo 'nota' deve ser um número entre 0 e 10.",
+                erro("{\"nota\": \"8\", \"evidencias\": [\"e\"], \"justificativa\": \"j\"}"));
+    }
+
+    @Test
+    void rejeitaNotaNula() {
+        assertEquals("O campo 'nota' deve ser um número entre 0 e 10.",
+                erro("{\"nota\": null, \"evidencias\": [\"e\"], \"justificativa\": \"j\"}"));
+    }
+
+    @Test
+    void aceitaNotasNosLimitesZeroEDez() {
+        assertEquals(0, parser.parse("{\"nota\": 0, \"evidencias\": [\"e\"], \"justificativa\": \"j\"}")
+                .nota().compareTo(BigDecimal.ZERO));
+        assertEquals(0, parser.parse("{\"nota\": 10, \"evidencias\": [\"e\"], \"justificativa\": \"j\"}")
+                .nota().compareTo(BigDecimal.TEN));
+    }
+
+    @Test
+    void rejeitaEvidenciasAusentesOuNulas() {
+        String mensagem = "O campo 'evidencias' deve conter ao menos uma evidência textual.";
+        assertEquals(mensagem, erro("{\"nota\": 8, \"justificativa\": \"j\"}"));
+        assertEquals(mensagem, erro("{\"nota\": 8, \"evidencias\": null, \"justificativa\": \"j\"}"));
+    }
+
+    @Test
+    void rejeitaEvidenciaUnicaEmBranco() {
+        assertEquals("O campo 'evidencias' deve conter ao menos uma evidência textual.",
+                erro("{\"nota\": 8, \"evidencias\": \"   \", \"justificativa\": \"j\"}"));
+    }
+
+    @Test
+    void rejeitaEvidenciasQueNaoSaoTextoNemLista() {
+        assertEquals("O campo 'evidencias' deve ser uma lista de textos ou um texto.",
+                erro("{\"nota\": 8, \"evidencias\": 5, \"justificativa\": \"j\"}"));
+    }
+
+    @Test
+    void rejeitaListaDeEvidenciasComItemVazioOuNaoTextual() {
+        String mensagem = "O campo 'evidencias' deve conter apenas textos não vazios.";
+        assertEquals(mensagem, erro("{\"nota\": 8, \"evidencias\": [\"ok\", \" \"], \"justificativa\": \"j\"}"));
+        assertEquals(mensagem, erro("{\"nota\": 8, \"evidencias\": [\"ok\", 3], \"justificativa\": \"j\"}"));
+    }
+
+    @Test
+    void removeEspacosDasEvidenciasEDaJustificativa() {
+        RespostaAvaliacaoLlm resposta = parser.parse(
+                "{\"nota\": 6, \"evidencias\": [\"  e1  \"], \"justificativa\": \"  j  \"}");
+
+        assertEquals("e1", resposta.evidencias().get(0));
+        assertEquals("j", resposta.justificativa());
+    }
+
+    @Test
+    void rejeitaJustificativaQueNaoEhTexto() {
+        assertEquals("O campo 'justificativa' deve ser um texto não vazio.",
+                erro("{\"nota\": 8, \"evidencias\": [\"e\"], \"justificativa\": 10}"));
+    }
 }

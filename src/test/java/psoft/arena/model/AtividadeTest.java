@@ -3,9 +3,11 @@ package psoft.arena.model;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class AtividadeTest {
 
@@ -109,5 +111,82 @@ class AtividadeTest {
 
         assertTrue(texto.contains("turma: POO"));
         assertTrue(texto.contains("problema: Biblioteca"));
+    }
+
+    // LLMs adicionais (US18)
+
+    private ModeloLlm modeloComId(String nome, Long id) {
+        ModeloLlm modelo = new ModeloLlm(nome, "https://api.exemplo.com/v1", "chave");
+        ReflectionTestUtils.setField(modelo, "id", id);
+        return modelo;
+    }
+
+    @Test
+    void modelosDeAvaliacaoComecaPeloLlmPadrao() {
+        Atividade atividade = novaAtividade();
+        ModeloLlm adicional = modeloComId("gpt-4o", 2L);
+
+        atividade.adicionarLlm(adicional);
+
+        assertEquals(List.of(llm, adicional), atividade.modelosDeAvaliacao());
+    }
+
+    @Test
+    void adicionarLlmNuloEhIgnorado() {
+        Atividade atividade = novaAtividade();
+
+        atividade.adicionarLlm(null);
+
+        assertTrue(atividade.getLlmsAdicionais().isEmpty());
+    }
+
+    @Test
+    void adicionarOProprioLlmPadraoEhIgnorado() {
+        Atividade atividade = novaAtividade();
+
+        atividade.adicionarLlm(llm);
+
+        assertTrue(atividade.getLlmsAdicionais().isEmpty());
+        assertEquals(1, atividade.modelosDeAvaliacao().size());
+    }
+
+    @Test
+    void adicionarModeloComMesmoIdDoPadraoEhIgnorado() {
+        ReflectionTestUtils.setField(llm, "id", 1L);
+        Atividade atividade = novaAtividade();
+
+        atividade.adicionarLlm(modeloComId("grok-3", 1L));
+
+        assertTrue(atividade.getLlmsAdicionais().isEmpty());
+    }
+
+    @Test
+    void adicionarOMesmoModeloAdicionalDuasVezesMantemApenasUm() {
+        Atividade atividade = novaAtividade();
+
+        atividade.adicionarLlm(modeloComId("gpt-4o", 2L));
+        atividade.adicionarLlm(modeloComId("gpt-4o", 2L));
+
+        assertEquals(1, atividade.getLlmsAdicionais().size());
+        assertEquals(2, atividade.modelosDeAvaliacao().size());
+    }
+
+    @Test
+    void modelosDistintosAindaNaoSalvosSaoMantidos() {
+        Atividade atividade = novaAtividade();
+
+        atividade.adicionarLlm(new ModeloLlm("gpt-4o", "https://api.openai.com/v1", "c1"));
+        atividade.adicionarLlm(new ModeloLlm("claude", "https://api.anthropic.com/v1", "c2"));
+
+        assertEquals(2, atividade.getLlmsAdicionais().size());
+        assertEquals(3, atividade.modelosDeAvaliacao().size());
+    }
+
+    @Test
+    void listaDeAdicionaisNaoPodeSerAlteradaPorFora() {
+        Atividade atividade = novaAtividade();
+
+        assertThrows(UnsupportedOperationException.class,
+                () -> atividade.getLlmsAdicionais().add(modeloComId("gpt-4o", 2L)));
     }
 }

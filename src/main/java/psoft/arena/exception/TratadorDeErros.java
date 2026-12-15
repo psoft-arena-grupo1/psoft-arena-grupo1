@@ -5,6 +5,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class TratadorDeErros {
@@ -12,6 +13,18 @@ public class TratadorDeErros {
     @ExceptionHandler(RecursoNaoEncontradoException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public ErroResponse naoEncontrado(RecursoNaoEncontradoException e) {
+        return new ErroResponse(e.getMessage());
+    }
+
+    @ExceptionHandler(NaoAutenticadoException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public ErroResponse naoAutenticado(NaoAutenticadoException e) {
+        return new ErroResponse(e.getMessage());
+    }
+
+    @ExceptionHandler(TransicaoInvalidaException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErroResponse transicaoInvalida(TransicaoInvalidaException e) {
         return new ErroResponse(e.getMessage());
     }
 
@@ -25,6 +38,12 @@ public class TratadorDeErros {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ErroResponse requisicaoInvalida(IllegalArgumentException e) {
         return new ErroResponse(e.getMessage());
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErroResponse parametroInvalido(MethodArgumentTypeMismatchException e) {
+        return new ErroResponse("Valor inválido para o parâmetro '" + e.getName() + "'.");
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

@@ -129,4 +129,27 @@ class TurmaTest {
 
         assertThrows(IllegalArgumentException.class, () -> turma.garantirAtiva());
     }
+
+    // Professor responsável (US14)
+
+    @Test
+    void professorResponsavelEhReconhecido() {
+        assertTrue(turma.ehResponsavel("Prof. Silva"));
+    }
+
+    @Test
+    void ignoraEspacosNasPontasDoNomeDoProfessor() {
+        assertTrue(turma.ehResponsavel("  Prof. Silva "));
+    }
+
+    @Test
+    void outroProfessorNaoEhResponsavel() {
+        assertFalse(turma.ehResponsavel("Prof. Souza"));
+        assertFalse(turma.ehResponsavel("prof. silva"));
+    }
+
+    @Test
+    void professorNuloNaoEhResponsavel() {
+        assertFalse(turma.ehResponsavel(null));
+    }
 }

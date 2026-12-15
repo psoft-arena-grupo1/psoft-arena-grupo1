@@ -89,6 +89,10 @@ public class Turma {
         }
     }
 
+    public boolean ehResponsavel(String professor) {
+        return professor != null && professor.strip().equals(professorResponsavel);
+    }
+
     public boolean possuiEstudante(String matricula) {
         return estudantes.stream().anyMatch(e -> e.getMatricula().equals(matricula));
 

@@ -34,7 +34,9 @@ public class AvaliadorLlm implements AvaliadorSubmissao {
                     submissao.getCodigoFonte());
             List<ModeloLlm> modelos = atividade.modelosDeAvaliacao();
             if (modelos == null || modelos.isEmpty()) {
-                throw new FalhaAvaliacaoException("A atividade não possui modelos de LLM configurados para avaliação.");
+                String motivo = "A atividade não possui modelos de LLM configurados para avaliação.";
+                tentarFalhar(avaliacao.getId(), motivo);
+                throw new FalhaAvaliacaoException(motivo);
             }
 
             List<ResultadoModelo> resultados = new ArrayList<>();

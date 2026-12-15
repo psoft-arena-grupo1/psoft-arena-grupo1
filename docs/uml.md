@@ -105,6 +105,32 @@ classDiagram
     +String motivoErro
     +LocalDateTime dataHora
   }
+  class EstadoSubmissao {
+    <<interface>>
+    +StatusSubmissao status()
+    +EstadoSubmissao encaminhar()
+    +EstadoSubmissao iniciarProcessamento()
+    +EstadoSubmissao concluir()
+    +EstadoSubmissao falhar()
+    +EstadoSubmissao reprocessar()
+  }
+  class Submetida {
+    +EstadoSubmissao encaminhar()
+    +EstadoSubmissao falhar()
+  }
+  class EmFila {
+    +EstadoSubmissao iniciarProcessamento()
+    +EstadoSubmissao falhar()
+  }
+  class Processando {
+    +EstadoSubmissao concluir()
+    +EstadoSubmissao falhar()
+  }
+  class Concluida {
+  }
+  class Falha {
+    +EstadoSubmissao reprocessar()
+  }
 
   Turma "*" --> "*" Estudante : estudantes
   Atividade "*" --> "1" Problema : problema
@@ -125,4 +151,10 @@ classDiagram
   ResultadoAvaliacaoModelo "*" --> "1" Avaliacao : avaliacao
   ResultadoAvaliacaoModelo "*" --> "1" ModeloLlm : modelo
   Avaliacao "1" --> "*" ResultadoAvaliacaoModelo : resultados
+  Submetida ..|> EstadoSubmissao
+  EmFila ..|> EstadoSubmissao
+  Processando ..|> EstadoSubmissao
+  Concluida ..|> EstadoSubmissao
+  Falha ..|> EstadoSubmissao
+  Submissao ..> EstadoSubmissao : delega transições
 ```
