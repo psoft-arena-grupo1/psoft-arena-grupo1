@@ -137,6 +137,24 @@ classDiagram
     +String comentario
     +LocalDateTime dataHora
   }
+  class EstrategiaPontuacao {
+    <<interface>>
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class PontuacaoMedia {
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class PontuacaoNotaUnica {
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class LinhaRanking {
+    <<record>>
+    +Estudante estudante
+    +List~BigDecimal~ notas
+  }
+  class GeradorRanking {
+    +List~RankingEntradaResponse~ gerar(List~LinhaRanking~, EstrategiaPontuacao)
+  }
 
   Turma "*" --> "*" Estudante : estudantes
   Atividade "*" --> "1" Problema : problema
@@ -164,31 +182,6 @@ classDiagram
   Concluida ..|> EstadoSubmissao
   Falha ..|> EstadoSubmissao
   Submissao ..> EstadoSubmissao : delega transições
-```
-
-## Padrão Strategy — Ranking (US-17)
-
-```mermaid
-classDiagram
-  class EstrategiaPontuacao {
-    <<interface>>
-    +BigDecimal calcular(LinhaRanking)
-  }
-  class PontuacaoMedia {
-    +BigDecimal calcular(LinhaRanking)
-  }
-  class PontuacaoNotaUnica {
-    +BigDecimal calcular(LinhaRanking)
-  }
-  class LinhaRanking {
-    <<record>>
-    +Estudante estudante
-    +List~BigDecimal~ notas
-  }
-  class GeradorRanking {
-    +List~RankingEntradaResponse~ gerar(List~LinhaRanking~, EstrategiaPontuacao)
-  }
-
   PontuacaoMedia ..|> EstrategiaPontuacao
   PontuacaoNotaUnica ..|> EstrategiaPontuacao
   GeradorRanking ..> EstrategiaPontuacao : delega cálculo
