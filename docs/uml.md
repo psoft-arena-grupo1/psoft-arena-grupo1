@@ -165,3 +165,34 @@ classDiagram
   Falha ..|> EstadoSubmissao
   Submissao ..> EstadoSubmissao : delega transições
 ```
+
+## Padrão Strategy — Ranking (US-17)
+
+```mermaid
+classDiagram
+  class EstrategiaPontuacao {
+    <<interface>>
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class PontuacaoMedia {
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class PontuacaoNotaUnica {
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class LinhaRanking {
+    <<record>>
+    +Estudante estudante
+    +List~BigDecimal~ notas
+  }
+  class GeradorRanking {
+    +List~RankingEntradaResponse~ gerar(List~LinhaRanking~, EstrategiaPontuacao)
+  }
+
+  PontuacaoMedia ..|> EstrategiaPontuacao
+  PontuacaoNotaUnica ..|> EstrategiaPontuacao
+  GeradorRanking ..> EstrategiaPontuacao : delega cálculo
+  GeradorRanking ..> LinhaRanking : ordena e posiciona
+  EstrategiaPontuacao ..> LinhaRanking : lê notas
+  LinhaRanking "*" --> "1" Estudante : estudante
+```
