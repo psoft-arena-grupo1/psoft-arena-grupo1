@@ -101,7 +101,7 @@ class ReprocessamentoFluxoTest {
                 .getId();
         assertEquals(StatusSubmissao.FALHA, aguardar(id, StatusSubmissao.FALHA));
 
-        submissaoService.reprocessar(id);
+        submissaoService.reprocessar(id, "Prof. Silva");
         assertEquals(StatusSubmissao.CONCLUIDA, aguardar(id, StatusSubmissao.CONCLUIDA));
 
         verify(avaliador, times(2)).avaliar(any());

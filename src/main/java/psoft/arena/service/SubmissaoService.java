@@ -118,8 +118,10 @@ public class SubmissaoService {
         publicarMudanca(submissao.concluir());
     }
 
-    public AcompanhamentoSubmissaoResponse reprocessar(Long id) {
+    public AcompanhamentoSubmissaoResponse reprocessar(Long id, String professor) {
+        AutorizacaoProfessor.exigirIdentificado(professor);
         Submissao submissao = buscar(id);
+        AutorizacaoProfessor.exigirResponsavel(submissao.getAtividade().getTurma(), professor);
         publicarMudanca(submissao.reprocessar());
         eventos.publishEvent(new SubmissaoReprocessadaEvent(submissao.getId()));
         return AcompanhamentoSubmissaoResponse.de(submissao);
