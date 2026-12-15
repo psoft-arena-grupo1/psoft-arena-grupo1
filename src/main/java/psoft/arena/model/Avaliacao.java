@@ -100,6 +100,11 @@ public class Avaliacao {
         return status == StatusAvaliacao.CONCLUIDA;
     }
 
+    /** Nota que pode ser exibida: só existe quando a avaliação foi concluída; caso contrário, {@code null}. */
+    public BigDecimal notaDisponivel() {
+        return resultadoDisponivel() ? nota : null;
+    }
+
     private void exigirProcessando(String predicado) {
         if (status != StatusAvaliacao.PROCESSANDO) {
             throw new IllegalStateException("Apenas avaliações em processamento " + predicado + ".");

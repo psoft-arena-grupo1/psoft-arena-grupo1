@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.jayway.jsonpath.JsonPath;
 
 import psoft.arena.model.Avaliacao;
+import psoft.arena.model.StatusSubmissao;
 import psoft.arena.model.Submissao;
 import psoft.arena.repository.AvaliacaoRepository;
 import psoft.arena.repository.SubmissaoRepository;
@@ -92,7 +93,7 @@ class ReprocessamentoApiTest {
     void reprocessarSubmissaoComFalhaVoltaParaEmFilaEPreservaOHistorico() throws Exception {
         Long id = submissaoComFalha();
 
-        mvc.perform(post("/submissoes/" + id + "/reprocessamento"))
+        mvc.perform(post("/submissoes/" + id + "/reprocessamento").header("X-Professor", "Ana"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
                 .andExpect(jsonPath("$.versao").value(1))
@@ -109,7 +110,7 @@ class ReprocessamentoApiTest {
         Long id = submissaoComFalha();
         long antes = submissaoRepository.count();
 
-        mvc.perform(post("/submissoes/" + id + "/reprocessamento")).andExpect(status().isOk());
+        mvc.perform(post("/submissoes/" + id + "/reprocessamento").header("X-Professor", "Ana")).andExpect(status().isOk());
 
         assertEquals(antes, submissaoRepository.count());
         assertEquals(CODIGO, submissaoRepository.findById(id).orElseThrow().getCodigoFonte());
@@ -119,14 +120,14 @@ class ReprocessamentoApiTest {
     void reprocessarSubmissaoQueNaoFalhouRetorna409() throws Exception {
         Long id = submeter();
 
-        mvc.perform(post("/submissoes/" + id + "/reprocessamento"))
+        mvc.perform(post("/submissoes/" + id + "/reprocessamento").header("X-Professor", "Ana"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.mensagem").value("Não é possível reprocessar uma submissão no estado Submetida."));
     }
 
     @Test
     void reprocessarSubmissaoInexistenteRetorna404() throws Exception {
-        mvc.perform(post("/submissoes/999999/reprocessamento"))
+        mvc.perform(post("/submissoes/999999/reprocessamento").header("X-Professor", "Ana"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.mensagem").value("Submissão não encontrada."));
     }
@@ -134,7 +135,7 @@ class ReprocessamentoApiTest {
     @Test
     void tentativasDeAvaliacaoAnterioresContinuamConsultaveis() throws Exception {
         Long id = submissaoComFalha();
-        mvc.perform(post("/submissoes/" + id + "/reprocessamento")).andExpect(status().isOk());
+        mvc.perform(post("/submissoes/" + id + "/reprocessamento").header("X-Professor", "Ana")).andExpect(status().isOk());
         Avaliacao novaTentativa = new Avaliacao(submissaoRepository.findById(id).orElseThrow());
         novaTentativa.concluir(new BigDecimal("8.0"), "e1", "j1");
         avaliacaoRepository.save(novaTentativa);
@@ -147,5 +148,28 @@ class ReprocessamentoApiTest {
         mvc.perform(get("/submissoes/" + id + "/avaliacao").header("X-Matricula", "123"))
                 .andExpect(jsonPath("$.status").value("CONCLUIDA"))
                 .andExpect(jsonPath("$.nota").value(8.0));
+    }
+
+    @Test
+    void reprocessarSemProfessorRetorna401ENaoAlteraASubmissao() throws Exception {
+        Long id = submissaoComFalha();
+
+        mvc.perform(post("/submissoes/" + id + "/reprocessamento"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.mensagem").value("Identifique o professor pelo cabeçalho X-Professor."));
+
+        assertEquals(StatusSubmissao.FALHA, submissaoRepository.findById(id).orElseThrow().getStatus());
+    }
+
+    @Test
+    void reprocessarPorProfessorDeOutraTurmaRetorna403ENaoAlteraASubmissao() throws Exception {
+        Long id = submissaoComFalha();
+
+        mvc.perform(post("/submissoes/" + id + "/reprocessamento").header("X-Professor", "Bruno"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.mensagem")
+                        .value("O professor só pode consultar dados das turmas pelas quais é responsável."));
+
+        assertEquals(StatusSubmissao.FALHA, submissaoRepository.findById(id).orElseThrow().getStatus());
     }
 }

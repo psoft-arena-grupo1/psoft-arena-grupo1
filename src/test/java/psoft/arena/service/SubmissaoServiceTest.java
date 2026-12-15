@@ -462,7 +462,7 @@ class SubmissaoServiceTest {
         submissao.falhar();
         when(submissaoRepository.findById(1L)).thenReturn(Optional.of(submissao));
 
-        AcompanhamentoSubmissaoResponse resposta = submissaoService.reprocessar(1L);
+        AcompanhamentoSubmissaoResponse resposta = submissaoService.reprocessar(1L, PROFESSOR);
 
         assertEquals(StatusSubmissao.EM_FILA, resposta.status());
         assertEquals(5, resposta.historico().size());
@@ -478,7 +478,7 @@ class SubmissaoServiceTest {
         Submissao submissao = novaSubmissao();
         when(submissaoRepository.findById(1L)).thenReturn(Optional.of(submissao));
 
-        assertThrows(TransicaoInvalidaException.class, () -> submissaoService.reprocessar(1L));
+        assertThrows(TransicaoInvalidaException.class, () -> submissaoService.reprocessar(1L, PROFESSOR));
 
         assertEquals(StatusSubmissao.SUBMETIDA, submissao.getStatus());
         verifyNoInteractions(eventos);
@@ -488,7 +488,29 @@ class SubmissaoServiceTest {
     void reprocessarSubmissaoInexistenteLancaNaoEncontrado() {
         when(submissaoRepository.findById(99L)).thenReturn(Optional.empty());
 
-        assertThrows(RecursoNaoEncontradoException.class, () -> submissaoService.reprocessar(99L));
+        assertThrows(RecursoNaoEncontradoException.class, () -> submissaoService.reprocessar(99L, PROFESSOR));
+    }
+
+    @Test
+    void reprocessarSemProfessorLanca401SemBuscarSubmissao() {
+        assertThrows(NaoAutenticadoException.class, () -> submissaoService.reprocessar(1L, null));
+        assertThrows(NaoAutenticadoException.class, () -> submissaoService.reprocessar(1L, " "));
+
+        verifyNoInteractions(submissaoRepository, eventos);
+    }
+
+    @Test
+    void reprocessarPorProfessorDeOutraTurmaLanca403SemAlterarSubmissao() {
+        Submissao submissao = novaSubmissao();
+        submissao.encaminhar();
+        submissao.iniciarProcessamento();
+        submissao.falhar();
+        when(submissaoRepository.findById(1L)).thenReturn(Optional.of(submissao));
+
+        assertThrows(AcessoNegadoException.class, () -> submissaoService.reprocessar(1L, "Prof. Souza"));
+
+        assertEquals(StatusSubmissao.FALHA, submissao.getStatus());
+        verifyNoInteractions(eventos);
     }
 
     // US14 - Consulta das submissões de uma atividade pelo professor

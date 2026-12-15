@@ -131,6 +131,30 @@ classDiagram
   class Falha {
     +EstadoSubmissao reprocessar()
   }
+  class FeedbackAvaliacao {
+    +Long id
+    +boolean concorda
+    +String comentario
+    +LocalDateTime dataHora
+  }
+  class EstrategiaPontuacao {
+    <<interface>>
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class PontuacaoMedia {
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class PontuacaoNotaUnica {
+    +BigDecimal calcular(LinhaRanking)
+  }
+  class LinhaRanking {
+    <<record>>
+    +Estudante estudante
+    +List~BigDecimal~ notas
+  }
+  class GeradorRanking {
+    +List~RankingEntradaResponse~ gerar(List~LinhaRanking~, EstrategiaPontuacao)
+  }
 
   Turma "*" --> "*" Estudante : estudantes
   Atividade "*" --> "1" Problema : problema
@@ -146,15 +170,22 @@ classDiagram
   Submissao "*" --> "1" StatusSubmissao : status
   HistoricoSubmissao "*" --> "1" Submissao : submissao
   Submissao "1" --> "*" HistoricoSubmissao : historico
-  Avaliacao "1" --> "1" Submissao : submissao
+  Avaliacao "*" --> "1" Submissao : submissao
   Avaliacao "*" --> "1" StatusAvaliacao : status
   ResultadoAvaliacaoModelo "*" --> "1" Avaliacao : avaliacao
   ResultadoAvaliacaoModelo "*" --> "1" ModeloLlm : modelo
   Avaliacao "1" --> "*" ResultadoAvaliacaoModelo : resultados
+  FeedbackAvaliacao "*" --> "1" Avaliacao : avaliacao
   Submetida ..|> EstadoSubmissao
   EmFila ..|> EstadoSubmissao
   Processando ..|> EstadoSubmissao
   Concluida ..|> EstadoSubmissao
   Falha ..|> EstadoSubmissao
   Submissao ..> EstadoSubmissao : delega transições
+  PontuacaoMedia ..|> EstrategiaPontuacao
+  PontuacaoNotaUnica ..|> EstrategiaPontuacao
+  GeradorRanking ..> EstrategiaPontuacao : delega cálculo
+  GeradorRanking ..> LinhaRanking : ordena e posiciona
+  EstrategiaPontuacao ..> LinhaRanking : lê notas
+  LinhaRanking "*" --> "1" Estudante : estudante
 ```
