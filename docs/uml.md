@@ -152,7 +152,7 @@ classDiagram
   Submissao "*" --> "1" StatusSubmissao : status
   HistoricoSubmissao "*" --> "1" Submissao : submissao
   Submissao "1" --> "*" HistoricoSubmissao : historico
-  Avaliacao "1" --> "1" Submissao : submissao
+  Avaliacao "*" --> "1" Submissao : submissao
   Avaliacao "*" --> "1" StatusAvaliacao : status
   ResultadoAvaliacaoModelo "*" --> "1" Avaliacao : avaliacao
   ResultadoAvaliacaoModelo "*" --> "1" ModeloLlm : modelo
