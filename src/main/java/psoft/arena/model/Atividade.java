@@ -108,6 +108,7 @@ public class Atividade {
     }
 
     public void adicionarLlm(ModeloLlm llm) {
+        exigirAbertaParaConfigurarLlms();
         if (llm == null || usaModelo(llm)) {
             return;
         }
@@ -115,22 +116,30 @@ public class Atividade {
     }
 
     public void configurarLlmAdicional(ModeloLlm llm) {
+        exigirAbertaParaConfigurarLlms();
         if (llm == null) {
             throw new IllegalArgumentException("O modelo de LLM é obrigatório.");
         }
         if (usaModelo(llm)) {
             throw new IllegalArgumentException("O modelo de LLM já está configurado nesta atividade.");
         }
-        adicionarLlm(llm);
+        llmsAdicionais.add(llm);
     }
 
     public void removerLlmAdicional(ModeloLlm llm) {
+        exigirAbertaParaConfigurarLlms();
         if (mesmoModelo(llm, llmPadrao)) {
             throw new IllegalArgumentException("O LLM padrão não pode ser removido da atividade.");
         }
         boolean removido = llmsAdicionais.removeIf(modelo -> mesmoModelo(modelo, llm));
         if (!removido) {
             throw new IllegalArgumentException("O modelo de LLM não é um LLM adicional desta atividade.");
+        }
+    }
+
+    private void exigirAbertaParaConfigurarLlms() {
+        if (!aceitaSubmissoes()) {
+            throw new IllegalArgumentException("Atividades concluídas não permitem alterar modelos de LLM.");
         }
     }
 

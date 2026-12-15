@@ -301,4 +301,18 @@ class AtividadeTest {
 
         assertEquals(1, atividade.getLlmsAdicionais().size());
     }
+
+    @Test
+    void atividadeConcluidaNaoPermiteAdicionarOuRemoverLlmsAdicionais() {
+        Atividade atividade = novaAtividade();
+        ModeloLlm adicional = modeloComId("gpt-4o", 2L);
+        atividade.configurarLlmAdicional(adicional);
+        atividade.encerrar();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> atividade.adicionarLlm(modeloComId("claude-3", 3L)));
+        assertThrows(IllegalArgumentException.class,
+                () -> atividade.configurarLlmAdicional(modeloComId("claude-3", 3L)));
+        assertThrows(IllegalArgumentException.class, () -> atividade.removerLlmAdicional(adicional));
+    }
 }

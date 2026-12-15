@@ -131,6 +131,12 @@ classDiagram
   class Falha {
     +EstadoSubmissao reprocessar()
   }
+  class FeedbackAvaliacao {
+    +Long id
+    +boolean concorda
+    +String comentario
+    +LocalDateTime dataHora
+  }
 
   Turma "*" --> "*" Estudante : estudantes
   Atividade "*" --> "1" Problema : problema
@@ -151,6 +157,7 @@ classDiagram
   ResultadoAvaliacaoModelo "*" --> "1" Avaliacao : avaliacao
   ResultadoAvaliacaoModelo "*" --> "1" ModeloLlm : modelo
   Avaliacao "1" --> "*" ResultadoAvaliacaoModelo : resultados
+  FeedbackAvaliacao "*" --> "1" Avaliacao : avaliacao
   Submetida ..|> EstadoSubmissao
   EmFila ..|> EstadoSubmissao
   Processando ..|> EstadoSubmissao
