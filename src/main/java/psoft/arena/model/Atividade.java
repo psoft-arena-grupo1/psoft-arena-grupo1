@@ -108,10 +108,43 @@ public class Atividade {
     }
 
     public void adicionarLlm(ModeloLlm llm) {
-        if (llm == null || mesmoModelo(llm, llmPadrao) || contemModelo(llmsAdicionais, llm)) {
+        exigirAbertaParaConfigurarLlms();
+        if (llm == null || usaModelo(llm)) {
             return;
         }
         llmsAdicionais.add(llm);
+    }
+
+    public void configurarLlmAdicional(ModeloLlm llm) {
+        exigirAbertaParaConfigurarLlms();
+        if (llm == null) {
+            throw new IllegalArgumentException("O modelo de LLM é obrigatório.");
+        }
+        if (usaModelo(llm)) {
+            throw new IllegalArgumentException("O modelo de LLM já está configurado nesta atividade.");
+        }
+        llmsAdicionais.add(llm);
+    }
+
+    public void removerLlmAdicional(ModeloLlm llm) {
+        exigirAbertaParaConfigurarLlms();
+        if (mesmoModelo(llm, llmPadrao)) {
+            throw new IllegalArgumentException("O LLM padrão não pode ser removido da atividade.");
+        }
+        boolean removido = llmsAdicionais.removeIf(modelo -> mesmoModelo(modelo, llm));
+        if (!removido) {
+            throw new IllegalArgumentException("O modelo de LLM não é um LLM adicional desta atividade.");
+        }
+    }
+
+    private void exigirAbertaParaConfigurarLlms() {
+        if (!aceitaSubmissoes()) {
+            throw new IllegalArgumentException("Atividades concluídas não permitem alterar modelos de LLM.");
+        }
+    }
+
+    private boolean usaModelo(ModeloLlm llm) {
+        return mesmoModelo(llm, llmPadrao) || contemModelo(llmsAdicionais, llm);
     }
 
     public List<ModeloLlm> getLlmsAdicionais() {
@@ -150,6 +183,11 @@ public class Atividade {
 
     public boolean aceitaSubmissoes() {
         return status == StatusAtividade.ABERTA;
+    }
+
+    /** Indica se o prazo para submissão já passou, mesmo que a atividade ainda não tenha sido encerrada. */
+    public boolean prazoEncerrado() {
+        return LocalDateTime.now().isAfter(prazo);
     }
 
     public boolean visivelPara(Estudante estudante) {

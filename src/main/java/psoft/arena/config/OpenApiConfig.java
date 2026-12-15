@@ -13,7 +13,7 @@ public class OpenApiConfig {
     @Bean
     public OpenApiCustomizer cabecalhoEstudanteAutenticado() {
         return openApi -> openApi.getPaths().forEach((caminho, item) -> {
-            if (caminho.matches("/estudantes/\\{matricula}/(atividades|submissoes).*")) {
+            if (caminho.matches("/estudantes/\\{matricula}/(atividades|submissoes|turmas|feedbacks).*")) {
                 item.readOperations().forEach(operacao -> operacao.addParametersItem(new HeaderParameter()
                         .name(ControleAcessoEstudante.CABECALHO)
                         .required(true)

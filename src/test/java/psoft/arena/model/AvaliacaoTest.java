@@ -303,4 +303,18 @@ class AvaliacaoTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new ResultadoAvaliacaoModelo(avaliacao, null, "timeout"));
     }
+
+    @Test
+    void notaDisponivelSoExisteComAvaliacaoConcluida() {
+        Avaliacao emProcessamento = novaAvaliacao();
+        assertNull(emProcessamento.notaDisponivel());
+
+        Avaliacao concluida = novaAvaliacao();
+        concluida.concluir(new BigDecimal("7.25"), "Usa State", "Bom projeto.");
+        assertEquals(new BigDecimal("7.25"), concluida.notaDisponivel());
+
+        Avaliacao comFalha = novaAvaliacao();
+        comFalha.falhar("LLM indisponível.");
+        assertNull(comFalha.notaDisponivel());
+    }
 }

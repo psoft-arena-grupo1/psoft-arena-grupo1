@@ -2,6 +2,7 @@ package psoft.arena.controller;
 
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -22,8 +23,9 @@ public class ReprocessamentoController {
     }
 
     @PostMapping
-    @Operation(summary = "Reprocessa uma submissão com status Falha: ela volta para Em fila com o mesmo código-fonte")
-    public AcompanhamentoSubmissaoResponse reprocessar(@PathVariable Long submissaoId) {
-        return submissaoService.reprocessar(submissaoId);
+    @Operation(summary = "Professor responsável reprocessa uma submissão com status Falha: ela volta para Em fila com o mesmo código-fonte")
+    public AcompanhamentoSubmissaoResponse reprocessar(@PathVariable Long submissaoId,
+            @RequestHeader(name = SubmissaoController.CABECALHO_PROFESSOR, required = false) String professor) {
+        return submissaoService.reprocessar(submissaoId, professor);
     }
 }

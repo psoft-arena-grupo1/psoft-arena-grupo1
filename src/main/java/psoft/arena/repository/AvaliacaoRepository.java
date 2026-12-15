@@ -19,4 +19,6 @@ public interface AvaliacaoRepository extends JpaRepository<Avaliacao, Long> {
     List<Avaliacao> findBySubmissaoIdOrderByIdAsc(Long submissaoId);
 
     boolean existsBySubmissaoIdAndStatus(Long submissaoId, StatusAvaliacao status);
+
+    boolean existsByResultadosModeloId(Long modeloId);
 }
