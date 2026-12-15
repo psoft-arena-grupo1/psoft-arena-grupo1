@@ -2,8 +2,11 @@ package psoft.arena.model;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -94,6 +97,11 @@ public class Submissao {
     public HistoricoSubmissao reprocessar() {
         EstadoSubmissao novoEstado = estado().reprocessar();
         return transitar(novoEstado, "Reprocessamento solicitado (tentativa " + (tentativas() + 1) + ").");
+    }
+
+    /** Submissão de maior versão do conjunto (a que vale para nota e status), se houver alguma. */
+    public static Optional<Submissao> ultimaVersao(Collection<Submissao> submissoes) {
+        return submissoes.stream().max(Comparator.comparingInt(Submissao::getVersao));
     }
 
     public int tentativas() {

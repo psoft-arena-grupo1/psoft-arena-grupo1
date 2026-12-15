@@ -21,6 +21,6 @@ public record ResumoSubmissaoResponse(Long id, Long atividadeId, String atividad
                 turma.getId(), turma.getNome(), turma.getCodigo(), turma.getPeriodoLetivo(),
                 submissao.getEstudante().getMatricula(), submissao.getEstudante().getNome(), submissao.getDataHora(), submissao.getVersao(),
                 submissao.getStatus(), 
-                avaliacao != null && avaliacao.resultadoDisponivel() ? avaliacao.getNota() : null);
+                avaliacao == null ? null : avaliacao.notaDisponivel());
     }
 }

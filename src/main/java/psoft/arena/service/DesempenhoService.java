@@ -1,7 +1,5 @@
 package psoft.arena.service;
 
-import static psoft.arena.service.Validacao.vazio;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Collections;
@@ -21,7 +19,6 @@ import psoft.arena.dto.DesempenhoNaAtividadeResponse;
 import psoft.arena.dto.DesempenhoTurmaEstudanteResponse;
 import psoft.arena.dto.ResultadoAvaliacaoResponse;
 import psoft.arena.exception.AcessoNegadoException;
-import psoft.arena.exception.NaoAutenticadoException;
 import psoft.arena.exception.TransicaoInvalidaException;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.Avaliacao;
@@ -64,14 +61,9 @@ public class DesempenhoService {
      * responsabilidade pela turma (403) e conclusão da atividade (409).
      */
     private Atividade verificarProfessorDaAtividade(Long atividadeId, String professor) {
-        if (vazio(professor)) {
-            throw new NaoAutenticadoException("Identifique o professor pelo cabeçalho X-Professor.");
-        }
+        AutorizacaoProfessor.exigirIdentificado(professor);
         Atividade atividade = atividadeService.buscar(atividadeId);
-        if (!atividade.getTurma().ehResponsavel(professor)) {
-            throw new AcessoNegadoException(
-                    "O professor só pode consultar dados das turmas pelas quais é responsável.");
-        }
+        AutorizacaoProfessor.exigirResponsavel(atividade.getTurma(), professor);
         if (atividade.getStatus() != StatusAtividade.CONCLUIDA) {
             throw new TransicaoInvalidaException("O desempenho só pode ser consultado para atividades concluídas.");
         }
@@ -129,8 +121,8 @@ public class DesempenhoService {
             return new LinhaDesempenho(estudante, null, null, null);
         }
         Avaliacao avaliacao = avaliacaoRepository.findBySubmissaoId(submissao.getId()).orElse(null);
-        boolean disponivel = avaliacao != null && avaliacao.resultadoDisponivel();
-        return new LinhaDesempenho(estudante, submissao, disponivel ? avaliacao.getNota() : null, avaliacao);
+        return new LinhaDesempenho(estudante, submissao, avaliacao == null ? null : avaliacao.notaDisponivel(),
+                avaliacao);
     }
 
     /**
@@ -178,15 +170,15 @@ public class DesempenhoService {
     }
 
     private DesempenhoNaAtividadeResponse situacaoNaAtividade(Atividade atividade, List<Submissao> submissoes) {
-        Submissao ultima = submissoes.stream().max(Comparator.comparingInt(Submissao::getVersao)).orElse(null);
+        Submissao ultima = Submissao.ultimaVersao(submissoes).orElse(null);
         if (ultima == null) {
             return new DesempenhoNaAtividadeResponse(atividade.getId(), atividade.getTitulo(),
                     atividade.getStatus(), 0, null, null);
         }
-        Avaliacao avaliacao = avaliacaoRepository.findBySubmissaoId(ultima.getId()).orElse(null);
-        boolean disponivel = avaliacao != null && avaliacao.resultadoDisponivel();
+        BigDecimal nota = avaliacaoRepository.findBySubmissaoId(ultima.getId())
+                .map(Avaliacao::notaDisponivel).orElse(null);
         return new DesempenhoNaAtividadeResponse(atividade.getId(), atividade.getTitulo(), atividade.getStatus(),
-                submissoes.size(), ultima.getStatus(), disponivel ? avaliacao.getNota() : null);
+                submissoes.size(), ultima.getStatus(), nota);
     }
 
     private record LinhaDesempenho(Estudante estudante, Submissao submissao, BigDecimal nota, Avaliacao avaliacao) {

@@ -334,4 +334,15 @@ class SubmissaoTest {
         assertEquals("Reprocessamento solicitado (tentativa 3).", submissao.reprocessar().getMotivo());
         assertEquals(3, submissao.tentativas());
     }
+
+    @Test
+    void ultimaVersaoEscolheAMaiorVersaoIndependenteDaOrdem() {
+        Submissao v1 = new Submissao(estudante, atividade, CODIGO, 1);
+        Submissao v3 = new Submissao(estudante, atividade, CODIGO, 3);
+        Submissao v2 = new Submissao(estudante, atividade, CODIGO, 2);
+
+        assertSame(v3, Submissao.ultimaVersao(List.of(v1, v3, v2)).orElseThrow());
+        assertSame(v1, Submissao.ultimaVersao(List.of(v1)).orElseThrow());
+        assertTrue(Submissao.ultimaVersao(List.of()).isEmpty());
+    }
 }

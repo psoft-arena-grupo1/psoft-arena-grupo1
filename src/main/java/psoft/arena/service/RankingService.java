@@ -1,10 +1,7 @@
 package psoft.arena.service;
 
-import static psoft.arena.service.Validacao.vazio;
-
 import java.math.BigDecimal;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -18,7 +15,6 @@ import psoft.arena.dto.RankingAtividadeResponse;
 import psoft.arena.dto.RankingEntradaResponse;
 import psoft.arena.dto.RankingTurmaResponse;
 import psoft.arena.exception.AcessoNegadoException;
-import psoft.arena.exception.NaoAutenticadoException;
 import psoft.arena.model.Atividade;
 import psoft.arena.model.Avaliacao;
 import psoft.arena.model.Estudante;
@@ -101,26 +97,16 @@ public class RankingService {
     }
 
     private Atividade verificarProfessorDaAtividade(Long atividadeId, String professor) {
-        if (vazio(professor)) {
-            throw new NaoAutenticadoException("Identifique o professor pelo cabeçalho X-Professor.");
-        }
+        AutorizacaoProfessor.exigirIdentificado(professor);
         Atividade atividade = atividadeService.buscar(atividadeId);
-        if (!atividade.getTurma().ehResponsavel(professor)) {
-            throw new AcessoNegadoException(
-                    "O professor só pode consultar dados das turmas pelas quais é responsável.");
-        }
+        AutorizacaoProfessor.exigirResponsavel(atividade.getTurma(), professor);
         return atividade;
     }
 
     private Turma verificarProfessorDaTurma(Long turmaId, String professor) {
-        if (vazio(professor)) {
-            throw new NaoAutenticadoException("Identifique o professor pelo cabeçalho X-Professor.");
-        }
+        AutorizacaoProfessor.exigirIdentificado(professor);
         Turma turma = turmaService.buscar(turmaId);
-        if (!turma.ehResponsavel(professor)) {
-            throw new AcessoNegadoException(
-                    "O professor só pode consultar dados das turmas pelas quais é responsável.");
-        }
+        AutorizacaoProfessor.exigirResponsavel(turma, professor);
         return turma;
     }
 
@@ -140,11 +126,9 @@ public class RankingService {
     }
 
     private BigDecimal notaNaAtividade(List<Submissao> submissoes) {
-        return submissoes.stream()
-                .max(Comparator.comparingInt(Submissao::getVersao))
-                .flatMap(ultima -> avaliacaoRepository.findBySubmissaoId(ultima.getId())
-                        .filter(Avaliacao::resultadoDisponivel))
-                .map(Avaliacao::getNota)
+        return Submissao.ultimaVersao(submissoes)
+                .flatMap(ultima -> avaliacaoRepository.findBySubmissaoId(ultima.getId()))
+                .map(Avaliacao::notaDisponivel)
                 .orElse(null);
     }
 }
